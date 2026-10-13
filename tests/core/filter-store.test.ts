@@ -1,13 +1,17 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { applyFilterCommand, defaultFilterState } from "@/core/filter-domain";
-import { createFilterStore, normalizeFilterState } from "@/core/filter-store";
+import { createFilterStore, FILTER_ECHO_GRACE_MS, normalizeFilterState } from "@/core/filter-store";
 import type { StorageLike } from "@/core/settings";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 
 import { installOnChanged } from "../helpers/chrome-fake";
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** Lets a reply settle without timers, so fake-timer tests can use it too. */
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
+};
 
 describe("createFilterStore", () => {
   it("keeps the public API synchronous while sending ordered worker commands", async () => {
@@ -217,6 +221,257 @@ describe("createFilterStore", () => {
     } finally {
       globalThis.chrome = previous;
     }
+  });
+
+  it("keeps a newer optimistic command visible when an older command's storage echo arrives", async () => {
+    const previous = globalThis.chrome;
+    let listener: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
+    const replies: Array<(value: unknown) => void> = [];
+    const sendMessage = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          replies.push(resolve);
+        }),
+    );
+    globalThis.chrome = {
+      ...previous,
+      runtime: {
+        id: "extension-id",
+        sendMessage,
+        getManifest: () => ({ background: { service_worker: "worker.js" } }),
+        getURL: (path: string) => `chrome-extension://extension-id/${path}`,
+        onMessage: {
+          addListener: (next: typeof listener) => {
+            listener = next;
+          },
+          removeListener: vi.fn(),
+        },
+      },
+    } as unknown as typeof chrome;
+    const worker = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/worker.js",
+      origin: "chrome-extension://extension-id",
+    } as chrome.runtime.MessageSender;
+
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      const initial = s.state.value;
+      s.cycle("kind:video");
+      const afterFirst = s.state.value;
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      s.cycle("kind:video");
+      const afterSecond = s.state.value;
+      expect(afterSecond.criteria).toEqual({ "kind:video": "hide" });
+
+      // The worker accepted the first command: its reply and its storage event
+      // both reach this tab before the second command's reply does.
+      replies[0]!({ ok: true, state: afterFirst });
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+      listener?.(
+        {
+          type: "lasso:storage-changed",
+          area: "sync",
+          key: STORAGE_KEYS.filter,
+          oldValue: initial,
+          newValue: afterFirst,
+        },
+        worker,
+      );
+      expect(s.state.value.criteria).toEqual({ "kind:video": "hide" });
+
+      replies[1]!({ ok: true, state: afterSecond });
+      await vi.waitFor(() => expect(s.state.value).toBe(afterSecond));
+      s.dispose();
+    } finally {
+      globalThis.chrome = previous;
+    }
+  });
+
+  it("falls back to an external change that arrived while a failed command was pending", async () => {
+    const previous = globalThis.chrome;
+    let listener: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
+    let rejectCommand!: (reason: Error) => void;
+    const sendMessage = vi.fn(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectCommand = reject;
+        }),
+    );
+    globalThis.chrome = {
+      ...previous,
+      runtime: {
+        id: "extension-id",
+        sendMessage,
+        getManifest: () => ({ background: { service_worker: "worker.js" } }),
+        getURL: (path: string) => `chrome-extension://extension-id/${path}`,
+        onMessage: {
+          addListener: (next: typeof listener) => {
+            listener = next;
+          },
+          removeListener: vi.fn(),
+        },
+      },
+    } as unknown as typeof chrome;
+
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      const initial = s.state.value;
+      s.cycle("kind:video");
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      listener?.(
+        {
+          type: "lasso:storage-changed",
+          area: "sync",
+          key: STORAGE_KEYS.filter,
+          oldValue: initial,
+          newValue: { ...initial, compactHidden: true },
+        },
+        {
+          id: "extension-id",
+          url: "chrome-extension://extension-id/worker.js",
+          origin: "chrome-extension://extension-id",
+        } as chrome.runtime.MessageSender,
+      );
+      rejectCommand(new Error("worker unavailable"));
+
+      await vi.waitFor(() => expect(s.state.value.compactHidden).toBe(true));
+      expect(s.state.value.criteria).toEqual({});
+      s.dispose();
+    } finally {
+      globalThis.chrome = previous;
+    }
+  });
+
+  describe("storage echoes and worker replies on separate lanes", () => {
+    const WORKER = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/worker.js",
+      origin: "chrome-extension://extension-id",
+    } as chrome.runtime.MessageSender;
+
+    function workerHarness() {
+      const previous = globalThis.chrome;
+      let listener: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
+      const commands: Array<(value: unknown) => void> = [];
+      const reads: Array<(value: unknown) => void> = [];
+      const sendMessage = vi.fn(
+        (request: { operation: "read" | "command" }) =>
+          new Promise<unknown>((resolve) => {
+            (request.operation === "read" ? reads : commands).push(resolve);
+          }),
+      );
+      globalThis.chrome = {
+        ...previous,
+        runtime: {
+          id: "extension-id",
+          sendMessage,
+          getManifest: () => ({ background: { service_worker: "worker.js" } }),
+          getURL: (path: string) => `chrome-extension://extension-id/${path}`,
+          onMessage: {
+            addListener: (next: typeof listener) => {
+              listener = next;
+            },
+            removeListener: vi.fn(),
+          },
+        },
+      } as unknown as typeof chrome;
+      const emit = (newValue: unknown) =>
+        listener?.(
+          {
+            type: "lasso:storage-changed",
+            area: "sync",
+            key: STORAGE_KEYS.filter,
+            oldValue: undefined,
+            newValue,
+          },
+          WORKER,
+        );
+      const restore = () => {
+        globalThis.chrome = previous;
+      };
+      return { commands, reads, emit, restore };
+    }
+
+    it("ignores an older command's echo that arrives after the last reply", async () => {
+      const h = workerHarness();
+      try {
+        const s = createFilterStore({ navLanguages: ["en"] });
+        s.cycle("kind:video");
+        const first = s.state.value;
+        await vi.waitFor(() => expect(h.commands).toHaveLength(1));
+        h.commands[0]!({ ok: true, state: first });
+        await settle();
+        expect(s.state.value).toEqual(first);
+        s.cycle("kind:video");
+        const second = s.state.value;
+        await vi.waitFor(() => expect(h.commands).toHaveLength(2));
+        h.commands[1]!({ ok: true, state: second });
+        await settle();
+        expect(s.state.value).toEqual(second);
+
+        // Storage order is first, then second. Both echoes trail both replies.
+        h.emit(first);
+        expect(s.state.value.criteria).toEqual({ "kind:video": "hide" });
+        h.emit(second);
+        expect(s.state.value.criteria).toEqual({ "kind:video": "hide" });
+
+        // Once the last echo has arrived, an external change shows at once.
+        h.emit({ ...second, compactHidden: true });
+        expect(s.state.value.compactHidden).toBe(true);
+        s.dispose();
+      } finally {
+        h.restore();
+      }
+    });
+
+    it("keeps an external change that landed after the command but before its reply", async () => {
+      const h = workerHarness();
+      try {
+        const s = createFilterStore({ navLanguages: ["en"] });
+        s.cycle("kind:video");
+        const applied = s.state.value;
+        await vi.waitFor(() => expect(h.commands).toHaveLength(1));
+
+        h.emit(applied);
+        h.emit({ ...applied, compactHidden: true });
+        h.commands[0]!({ ok: true, state: applied });
+
+        await vi.waitFor(() => expect(s.state.value.compactHidden).toBe(true));
+        expect(s.state.value.criteria).toEqual({ "kind:video": "only" });
+        s.dispose();
+      } finally {
+        h.restore();
+      }
+    });
+
+    it("reads authority again when the awaited echo never arrives", async () => {
+      vi.useFakeTimers();
+      const h = workerHarness();
+      try {
+        const s = createFilterStore({ navLanguages: ["en"] });
+        s.cycle("kind:video");
+        const applied = s.state.value;
+        await vi.waitFor(() => expect(h.commands).toHaveLength(1));
+        h.commands[0]!({ ok: true, state: applied });
+        await settle();
+        expect(s.state.value).toEqual(applied);
+
+        // The fan-out is best effort: this tab never sees the echo for `applied`.
+        const external = { ...applied, criteria: {}, compactHidden: true };
+        h.emit(external);
+        await vi.advanceTimersByTimeAsync(FILTER_ECHO_GRACE_MS);
+        expect(h.reads).toHaveLength(1);
+        h.reads[0]!({ ok: true, state: external });
+
+        await vi.waitFor(() => expect(s.state.value.compactHidden).toBe(true));
+        expect(s.state.value.criteria).toEqual({});
+        s.dispose();
+      } finally {
+        h.restore();
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("normalizes long BCP-47 language tags before sending a worker command", async () => {
@@ -813,5 +1068,72 @@ describe("createFilterStore", () => {
       compactHidden: false,
       scopeBindings: {},
     });
+  });
+
+  it("keeps the optimistic state object when the worker reply is equal", async () => {
+    const previous = globalThis.chrome;
+    let resolveReply!: (value: unknown) => void;
+    const sendMessage = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          resolveReply = resolve;
+        }),
+    );
+    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      s.cycle("kind:video");
+      const optimistic = s.state.value;
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      resolveReply({ ok: true, state: structuredClone(optimistic) });
+      await settle();
+      expect(s.state.value).toBe(optimistic);
+    } finally {
+      globalThis.chrome = previous;
+    }
+  });
+
+  it("keeps the current state object when a storage echo is equal", () => {
+    const previous = globalThis.chrome;
+    let listener: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
+    globalThis.chrome = {
+      ...previous,
+      runtime: {
+        id: "extension-id",
+        sendMessage: async () => ({ ok: true, state: defaultFilterState(["en"]) }),
+        getManifest: () => ({ background: { service_worker: "worker.js" } }),
+        getURL: (path: string) => `chrome-extension://extension-id/${path}`,
+        onMessage: {
+          addListener: (next: typeof listener) => {
+            listener = next;
+          },
+          removeListener: vi.fn(),
+        },
+      },
+    } as unknown as typeof chrome;
+
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      const before = s.state.value;
+      listener?.(
+        {
+          type: "lasso:storage-changed",
+          area: "sync",
+          key: STORAGE_KEYS.filter,
+          oldValue: before,
+          newValue: structuredClone(before),
+        },
+        {
+          id: "extension-id",
+          url: "chrome-extension://extension-id/worker.js",
+          origin: "chrome-extension://extension-id",
+        } as chrome.runtime.MessageSender,
+      );
+      expect(s.state.value).toBe(before);
+      s.dispose();
+    } finally {
+      globalThis.chrome = previous;
+    }
   });
 });

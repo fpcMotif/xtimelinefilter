@@ -1,6 +1,7 @@
-import { render } from "@testing-library/preact";
+import { describe, expect, it } from "bun:test";
+
+import { act, render } from "@testing-library/preact";
 import { useRef } from "preact/hooks";
-import { describe, expect, it } from "vitest";
 
 import { focusWithoutScroll, scrollIntoViewWithin, useFocusTrap } from "@/ui/use-focus-trap";
 
@@ -136,7 +137,7 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(container);
   });
 
-  it("restores focus to the previously focused element on unmount", () => {
+  it("restores focus to the previously focused element on unmount", async () => {
     const outside = document.createElement("button");
     document.body.appendChild(outside);
     outside.focus();
@@ -144,7 +145,9 @@ describe("useFocusTrap", () => {
     const { unmount } = render(<Dialog />);
     expect(document.activeElement).not.toBe(outside);
 
-    unmount();
+    await act(() => {
+      unmount();
+    });
     expect(document.activeElement).toBe(outside);
     outside.remove();
   });
@@ -169,7 +172,7 @@ describe("useFocusTrap", () => {
     host.remove();
   });
 
-  it("restores document focus when focus was outside the shadow host", () => {
+  it("restores document focus when focus was outside the shadow host", async () => {
     const outside = document.createElement("button");
     const host = document.createElement("div");
     document.body.append(outside, host);
@@ -179,14 +182,16 @@ describe("useFocusTrap", () => {
     outside.focus();
 
     const { unmount } = render(<Dialog />, { container: mount });
-    unmount();
+    await act(() => {
+      unmount();
+    });
 
     expect(document.activeElement).toBe(outside);
     host.remove();
     outside.remove();
   });
 
-  it("restores the inner element when the shadow host was active", () => {
+  it("restores the inner element when the shadow host was active", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const shadow = host.attachShadow({ mode: "open" });
@@ -196,7 +201,9 @@ describe("useFocusTrap", () => {
     prior.focus();
 
     const { unmount } = render(<Dialog />, { container: mount });
-    unmount();
+    await act(() => {
+      unmount();
+    });
 
     expect(shadow.activeElement).toBe(prior);
     host.remove();

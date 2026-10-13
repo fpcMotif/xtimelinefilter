@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import type { CollectionReplicaConnection } from "@/background/data-lifecycle/collections";

@@ -2,6 +2,7 @@ import {
   createCollections,
   defaultCollectionStore,
   defaultDatabaseDestroyer,
+  type CollectionReplicaConnection,
   type CollectionReplicaRemoteFactory,
   type CollectionStoreFactory,
   type DatabaseDestroyer,
@@ -91,20 +92,22 @@ export function createDataLifecycle(
   const serialize = <T>(operation: () => Promise<T>): Promise<T> =>
     serializeWorkerStorage(local, operation);
   const settings = createSettingsAuthority(local, sync, createMirrorConfigId);
+  const replicaConnection = async (): Promise<CollectionReplicaConnection | null> => {
+    const current = await settings.read();
+    if (!current.convexUrl || !current.convexDeviceKey || !current.mirrorConfigId) return null;
+    return {
+      configurationId: current.mirrorConfigId,
+      url: current.convexUrl,
+      deviceKey: current.convexDeviceKey,
+    };
+  };
   const replica =
     collectionsDatabase.replica === undefined
       ? undefined
       : {
-          connection: async () => {
-            const current = await settings.read();
-            if (!current.convexUrl || !current.convexDeviceKey || !current.mirrorConfigId)
-              return null;
-            return {
-              configurationId: current.mirrorConfigId,
-              url: current.convexUrl,
-              deviceKey: current.convexDeviceKey,
-            };
-          },
+          connection: replicaConnection,
+          // A settings read can write, so the sync body must not run it beside a patch.
+          queuedConnection: () => serialize(replicaConnection),
           createRemote: collectionsDatabase.replica,
         };
   const observedXCache = createObservedXCache(local, cacheUuid);

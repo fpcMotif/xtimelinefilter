@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { GraphqlOperationCatalog } from "@/packages/x-client/graphql-contract";
 import {
@@ -439,6 +439,34 @@ describe("GraphqlCatalogResolver", () => {
     oldBody.resolve(bundle);
 
     await expect(successful).resolves.toEqual(LIVE);
+    await expect(resolver.resolve()).resolves.toEqual(LIVE);
+  });
+
+  it("does not let a cache read that began before a refresh replace the refreshed memo", async () => {
+    const stale: GraphqlOperationCatalog = {
+      ListAddMember: { ...FALLBACK.ListAddMember, queryId: "addOld" },
+      ListRemoveMember: { ...FALLBACK.ListRemoveMember, queryId: "rmOld" },
+      UserByScreenName: { ...FALLBACK.UserByScreenName, queryId: "userOld" },
+    };
+    const store = createMemoryCatalogCache();
+    const heldRead = deferred<GraphqlCatalogCacheEntry | null>();
+    const cache: GraphqlCatalogCache = {
+      read: () => heldRead.promise,
+      begin: () => store.begin(),
+      write: (entry, token) => store.write(entry, token),
+    };
+    const resolver = createGraphqlCatalogResolver({
+      fetch: asFetch(fetcher({ [HOME]: html, [MAIN]: bundle })),
+      cache,
+      fallback: FALLBACK,
+      now: () => 11,
+    });
+
+    const slowResolve = resolver.resolve();
+    await expect(resolver.refresh()).resolves.toEqual(LIVE);
+    heldRead.resolve({ catalog: stale, fetchedAt: 10 });
+
+    await expect(slowResolve).resolves.toEqual(LIVE);
     await expect(resolver.resolve()).resolves.toEqual(LIVE);
   });
 

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test";
 /**
  * Design-card generator — renders the REAL Lariat components (with seeded real
  * stores) under the repo's own vitest/happy-dom pipeline and writes one
@@ -13,7 +14,6 @@ import { join } from "node:path";
 
 import { render, waitFor } from "@testing-library/preact";
 import type { VNode } from "preact";
-import { describe, expect, it } from "vitest";
 
 import { DEFAULT_KEYMAP } from "@/content/keyboard";
 import { createCoach } from "@/core/coach";

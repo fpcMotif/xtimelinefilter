@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 // main.tsx is the content boot path: it runs main() at import, wiring ~30
 // collaborators together. We mock every collaborator, capture the closures they
@@ -216,7 +216,7 @@ vi.mock("@/content/overlay-lifecycle", () => ({
 vi.mock("@/content/route", () => ({
   isInScope: H.spy.isInScope,
   resolveScope: H.spy.resolveScope,
-  onRouteChange: (cb: AnyFn) => {
+  onPathChange: (cb: AnyFn) => {
     H.cap.routeCb = cb;
     return H.fake.routeDispose;
   },
@@ -836,7 +836,7 @@ describe("content boot (main.tsx)", () => {
     await importMain();
 
     const response = vi.fn();
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, response)).toBe(true);
+    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, response)).toBe<unknown>(true);
     expect(response).not.toHaveBeenCalled();
 
     await vi.waitFor(() => expect(response).toHaveBeenCalledWith({ awake: false }));
@@ -903,6 +903,27 @@ describe("content boot (main.tsx)", () => {
     expect(H.cap.keyboardLayers![1]!.dispose).not.toHaveBeenCalled();
   });
 
+  it("does not open the welcome card over a Picker that opened during the onboarding read", async () => {
+    let answer!: (onboarded: boolean) => void;
+    H.fake.coach.isOnboarded.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (answer = resolve)),
+    );
+    await importMain();
+    H.cap.keyboardLayers![0]!.run("toggle-select-mode");
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    const app = H.cap.controllerDeps!.app as {
+      welcomeOpen: { value: boolean };
+      pickerOpen: { value: boolean };
+    };
+    app.pickerOpen.value = true;
+
+    answer(false);
+    await vi.waitFor(() => expect(H.fake.controller.trySelectMode).toHaveBeenCalledTimes(1));
+
+    expect(app.welcomeOpen.value).toBe(false);
+    expect(app.pickerOpen.value).toBe(true);
+  });
+
   it("dormant hotkey survives failed activation and retries", async () => {
     H.fake.coach.isOnboarded.mockRejectedValueOnce(new Error("first boot fails"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -932,7 +953,7 @@ describe("content boot (main.tsx)", () => {
 
     H.cap.keyboardLayers![0]!.run("toggle-select-mode");
     const toolbar = vi.fn();
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, toolbar)).toBe(true);
+    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, toolbar)).toBe<unknown>(true);
     await vi.waitFor(() => expect(H.fake.installFilter).toHaveBeenCalledTimes(1));
     expect(toolbar).not.toHaveBeenCalled();
 
@@ -1281,7 +1302,7 @@ describe("content boot (main.tsx)", () => {
       })
       .mockImplementationOnce(() => {});
 
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, reply)).toBe(true);
+    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, reply)).toBe<unknown>(true);
     await vi.waitFor(() => expect(reply).toHaveBeenLastCalledWith({ awake: false }));
     expect(log).toHaveBeenCalledWith("[Lasso] activation response failed", expect.any(Error));
     log.mockRestore();

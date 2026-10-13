@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "flashwright/test";
 
 const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/assets");
 const MIME: Record<string, string> = {
@@ -45,7 +45,7 @@ test.afterAll(async () => {
 
 function contentBundle(): string {
   const file = readdirSync(DIST).find(
-    (name) => /^non-x-main\.tsx-.*\.js$/.test(name) && !name.includes("-loader-"),
+    (name) => /^(?:src-content-)?non-x-main\.tsx-.*\.js$/.test(name) && !name.includes("-loader-"),
   );
   if (!file) throw new Error("Build the extension first: `bun run build`");
   return file;

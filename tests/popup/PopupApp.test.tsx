@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
 import { createSettings, type LassoSettings, type SettingsStore } from "@/core/settings";
@@ -431,7 +432,9 @@ describe("PopupApp — the toolbar remote", () => {
     emit(true);
     await waitFor(() => expect(document.documentElement.hasAttribute("data-hc")).toBe(true));
 
-    r.unmount();
+    await act(() => {
+      r.unmount();
+    });
     expect(unsubscribe).toHaveBeenCalledTimes(1);
     emit(false);
     expect(document.documentElement.hasAttribute("data-hc")).toBe(false);
@@ -475,7 +478,9 @@ describe("PopupApp — the toolbar remote", () => {
     expect(document.documentElement.hasAttribute("data-hc")).toBe(false);
 
     const snapshot = await settings.get();
-    r.unmount();
+    await act(() => {
+      r.unmount();
+    });
     // mounted is now false for the settings effect; the guard must drop this
     // emit so the torn-down popup never re-toggles the shared page attribute.
     act(() => notify({ ...snapshot, highContrast: true }));
@@ -588,7 +593,9 @@ describe("Mirror status row — instant sync observability (ADR-0009)", () => {
     await waitFor(() =>
       expect(r.getByText("Last Mirror write failed — open settings")).toBeTruthy(),
     );
-    r.unmount();
+    await act(() => {
+      r.unmount();
+    });
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 

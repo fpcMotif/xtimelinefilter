@@ -40,7 +40,10 @@ export type CollectionReplicaRemoteFactory = (
 ) => CollectionReplicaRemote;
 
 export interface CollectionReplicaDependencies {
+  /** For a caller that already holds the worker storage queue. */
   connection(): Promise<CollectionReplicaConnection | null>;
+  /** For the sync body, which runs outside the queue. It enters the queue itself. */
+  queuedConnection(): Promise<CollectionReplicaConnection | null>;
   createRemote: CollectionReplicaRemoteFactory;
 }
 
@@ -116,7 +119,7 @@ export function createCollections(
     signal?: AbortSignal,
   ): Promise<CollectionReplicaStatus> => {
     if (!replica || !isReplicatedCollectionStore(db)) return localOnlyReplicaStatus();
-    const connection = await replica.connection();
+    const connection = await replica.queuedConnection();
     if (!connection) return localOnlyReplicaStatus();
     return db.synchronizeReplica(connection, replica.createRemote(connection), signal);
   };
@@ -292,6 +295,16 @@ export function createCollections(
         return { evidence: await db.listBookmarkEvidence({ statusId: request.statusId }) };
       case "count-folder":
         return { count: await db.countFolder({ folderId: request.folderId }) };
+      case "count-folders": {
+        const folders = await db.listFolders({});
+        const entries = await Promise.all(
+          folders.map(
+            async (folder) =>
+              [folder.folderId, await db.countFolder({ folderId: folder.folderId })] as const,
+          ),
+        );
+        return { folderCounts: Object.fromEntries(entries) };
+      }
       case "count-folder-shared":
         return {
           count: await db.countFolder({ folderId: request.folderId }),

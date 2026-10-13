@@ -159,3 +159,13 @@ export function onRouteChange(cb: () => void): () => void {
     listeners.delete(cb);
   };
 }
+
+export function onPathChange(cb: () => void): () => void {
+  let lastPath = location.pathname;
+  return onRouteChange(() => {
+    const path = location.pathname;
+    if (path === lastPath) return;
+    lastPath = path;
+    cb();
+  });
+}

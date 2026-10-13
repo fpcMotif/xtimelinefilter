@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { CacheObservation } from "@/core/cache-observation";
 import {
@@ -88,6 +88,7 @@ const VALID: Record<CollectionsOperation, CollectionsRequest> = {
   "list-bookmark-evidence": { type: TYPE, operation: "list-bookmark-evidence", statusId: STATUS },
   "count-folder": { type: TYPE, operation: "count-folder", folderId: FOLDER },
   "count-folder-shared": { type: TYPE, operation: "count-folder-shared", folderId: FOLDER },
+  "count-folders": { type: TYPE, operation: "count-folders" },
   counts: { type: TYPE, operation: "counts" },
   "save-to-default-folder": {
     type: TYPE,
@@ -361,6 +362,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": { evidence: [] },
       "count-folder": { count: 0 },
       "count-folder-shared": { count: 0, shared: 0 },
+      "count-folders": { folderCounts: {} },
       counts: { counts: { folders: 0, savedPosts: 0 } },
       "save-to-default-folder": {
         defaultSave: {
@@ -398,6 +400,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": ["evidence"],
       "count-folder": ["count"],
       "count-folder-shared": ["count", "shared"],
+      "count-folders": ["folderCounts"],
       counts: ["counts"],
       "save-to-default-folder": ["defaultSave"],
       "read-folder-page": ["page"],
@@ -452,6 +455,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": ["type", "operation", "statusId"],
       "count-folder": ["type", "operation", "folderId"],
       "count-folder-shared": ["type", "operation", "folderId"],
+      "count-folders": ["type", "operation"],
       counts: ["type", "operation"],
       "save-to-default-folder": ["type", "operation", "capture", "token"],
       "read-folder-page": ["type", "operation", "folderId", "limit", "cursor"],
@@ -636,6 +640,29 @@ describe("collections response validation", () => {
       "Invalid collections response",
     );
 
+    send({ ok: true, folderCounts: { [FOLDER]: 2 } });
+    await expect(requestCollections(VALID["count-folders"])).resolves.toEqual({
+      ok: true,
+      folderCounts: { [FOLDER]: 2 },
+    });
+    for (const broken of [
+      "not-a-record",
+      [],
+      { nope: 2 },
+      { [FOLDER]: -1 },
+      { [FOLDER]: 1.5 },
+      { [FOLDER]: "2" },
+    ]) {
+      send({ ok: true, folderCounts: broken });
+      await expect(requestCollections(VALID["count-folders"])).rejects.toThrow(
+        "Invalid collections response",
+      );
+    }
+    send({ ok: true, folderCounts: { [FOLDER]: 1 }, extra: 1 });
+    await expect(requestCollections(VALID["count-folders"])).rejects.toThrow(
+      "Invalid collections response",
+    );
+
     send({ ok: true, page: { posts: [post], nextCursor: "5:1" } });
     await expect(requestCollections(VALID["read-folder-page"])).resolves.toMatchObject({
       ok: true,
@@ -717,7 +744,7 @@ describe("collections response validation", () => {
 
   it("lets a write answer with an acknowledgement and nothing more", async () => {
     send({ ok: true });
-    await expect(requestCollections(VALID["set-note"])).resolves.toEqual({ ok: true });
+    await expect(requestCollections(VALID["set-note"])).resolves.toEqual<unknown>({ ok: true });
     send({ ok: true, post: null });
     await expect(requestCollections(VALID["set-note"])).rejects.toThrow(
       "Invalid collections response",

@@ -16,7 +16,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "types": ["chrome", "vitest/globals"],
+    "types": ["chrome", "bun"],
     "paths": {
       "@/*": ["./src/*"]
     }

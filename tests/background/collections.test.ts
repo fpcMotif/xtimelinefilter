@@ -1,5 +1,6 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import { defaultCollectionStore } from "@/background/data-lifecycle/collections";
@@ -87,6 +88,7 @@ const VALID_BY_OPERATION: Record<CollectionsOperation, CollectionsRequest> = {
   "list-bookmark-evidence": { type: TYPE, operation: "list-bookmark-evidence", statusId: STATUS },
   "count-folder": { type: TYPE, operation: "count-folder", folderId: FOLDER },
   "count-folder-shared": { type: TYPE, operation: "count-folder-shared", folderId: FOLDER },
+  "count-folders": { type: TYPE, operation: "count-folders" },
   counts: { type: TYPE, operation: "counts" },
   "save-to-default-folder": {
     type: TYPE,
@@ -468,6 +470,35 @@ describe("worker collections authority", () => {
     expect(
       await w.run({ type: TYPE, operation: "count-folder", folderId: folder.folderId }),
     ).toEqual({ count: 0 });
+  });
+
+  it("count-folders answers every live Folder's count in one response", async () => {
+    const a = (
+      (await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "A",
+        token: await w.token(),
+      })) as { folder: { folderId: string } }
+    ).folder;
+    const b = (
+      (await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "B",
+        token: await w.token(),
+      })) as { folder: { folderId: string } }
+    ).folder;
+    await w.run({
+      type: TYPE,
+      operation: "save-post",
+      folderId: a.folderId,
+      capture: capture(STATUS),
+      token: await w.token(),
+    });
+    expect(await w.run({ type: TYPE, operation: "count-folders" })).toEqual({
+      folderCounts: { [a.folderId]: 1, [b.folderId]: 0 },
+    });
   });
 
   it("count-folder-shared counts how many of a Folder's posts another live Folder also holds", async () => {

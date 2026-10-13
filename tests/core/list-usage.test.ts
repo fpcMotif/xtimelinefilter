@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createListUsage, createWorkerListUsagePort, type ListUsage } from "@/core/list-usage";
 import * as protocol from "@/core/protocol";

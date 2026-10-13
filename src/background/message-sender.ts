@@ -52,6 +52,17 @@ function extensionPageUrl(runtime: SenderRuntime, path: unknown): string | undef
   }
 }
 
+function pageRoute(url: string): string | undefined {
+  try {
+    const route = new URL(url);
+    route.search = "";
+    route.hash = "";
+    return route.href;
+  } catch {
+    return undefined;
+  }
+}
+
 function senderUrls(runtime: SenderRuntime): SenderUrls {
   const manifest = runtime.getManifest();
   return {
@@ -107,8 +118,9 @@ export function createMessageSenderClassifier(runtime: SenderRuntime): MessageSe
 
   return (sender) => {
     if (sender.id !== runtime.id || typeof sender.url !== "string") return "unknown";
-    if (options !== undefined && sender.url === options) return "options";
-    if (popup !== undefined && sender.url === popup) return "popup";
+    const route = pageRoute(sender.url);
+    if (options !== undefined && route === options) return "options";
+    if (popup !== undefined && route === popup) return "popup";
     if (isTopXContent(sender, runtime.id)) return "x-content";
     return isTopSocialContent(sender, runtime.id) ? "social-content" : "unknown";
   };

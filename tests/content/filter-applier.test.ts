@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createFilterApplier } from "@/content/filter-applier";
 import { FilterAttributes } from "@/content/filter-attributes";
@@ -722,6 +722,60 @@ describe("createFilterApplier", () => {
       expect(applier.isStubbed(cell)).toBe(true);
       expect(cell.querySelector(`[${FilterAttributes.STUB}]`)).toBeTruthy();
       applier.dispose();
+    });
+  });
+
+  describe("a quote post is decided by its host post", () => {
+    /** A host post with its own video, quoting a text-only post. Both are articles. */
+    function addQuoteCell(root: Element): { cell: Element; host: Element; quoted: Element } {
+      const cell = makeCell();
+      cell.innerHTML =
+        `<article data-testid="${TWEET_TESTID}">` +
+        `<a href="/host/status/100">host</a>` +
+        `<div data-testid="${TWEET_TEXT_TESTID}" lang="en">host</div>` +
+        `<div data-testid="${VIDEO_PLAYER_TESTID}"></div>` +
+        `<article data-testid="${TWEET_TESTID}">` +
+        `<a href="/quoted/status/200">quoted</a>` +
+        `<div data-testid="${TWEET_TEXT_TESTID}" lang="en">quoted</div>` +
+        `</article>` +
+        `</article>`;
+      root.appendChild(cell);
+      const [host, quoted] = [...cell.querySelectorAll(Selectors.TWEET)] as [Element, Element];
+      return { cell, host, quoted };
+    }
+
+    it("keeps the verdict of the host when the scanner also reports the quoted article", () => {
+      const store = createFilterStore({ navLanguages: ["en"] });
+      store.setMode("kind:video", "only");
+      const root = makeRoot();
+      const { cell, host, quoted } = addQuoteCell(root);
+      const applier = createFilterApplier({ store, root, inScope: () => true });
+
+      // The scanner reports both articles in document order: host first.
+      applier.classify(host);
+      applier.classify(quoted);
+
+      expect(applier.isStubbed(cell)).toBe(false);
+    });
+
+    it("keeps a show override when a video hydrates inside the quoted post", async () => {
+      const store = createFilterStore({ navLanguages: ["en"] });
+      store.setMode("kind:video", "hide");
+      const root = makeRoot();
+      const { cell, host, quoted } = addQuoteCell(root);
+      const applier = createFilterApplier({ store, root, inScope: () => true });
+      applier.classify(host);
+      expect(applier.isStubbed(cell)).toBe(true);
+      (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+      expect(applier.isStubbed(cell)).toBe(false);
+
+      const player = document.createElement("div");
+      player.setAttribute("data-testid", VIDEO_PLAYER_TESTID);
+      quoted.appendChild(player);
+      await tick();
+
+      expect(applier.isStubbed(cell)).toBe(false);
+      expect(cell.hasAttribute("data-lasso-show")).toBe(true);
     });
   });
 

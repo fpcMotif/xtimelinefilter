@@ -1,5 +1,6 @@
+import { describe, expect, it } from "bun:test";
+
 import { render } from "@testing-library/preact";
-import { describe, expect, it } from "vitest";
 
 import { DEFAULT_KEYMAP } from "@/content/keyboard";
 import { UI_LAYER } from "@/ui/layers";

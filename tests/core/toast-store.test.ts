@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createToastStore, DEFAULT_TOAST_MS } from "@/core/toast-store";
 

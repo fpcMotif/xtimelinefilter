@@ -20,6 +20,7 @@ import type { FoldersClient } from "@/options/folders-client";
 import type { CollectionReplicaStatus } from "@/packages/folders/replica";
 import type { Folder, FolderDisposition, SavedPost } from "@/packages/folders/types";
 import { Button, Input } from "@/ui/components";
+import { select } from "@/ui/select.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 
 const pulse = stylex.keyframes({
@@ -350,11 +351,20 @@ const styles = stylex.create({
     borderWidth: "1px",
     borderStyle: "solid",
     paddingLeft: "0.75rem",
-    paddingRight: "0.75rem",
+    paddingRight: "2rem",
     fontSize: tokens.textSm,
     outline: "none",
+    appearance: "none",
+    cursor: "pointer",
+    textOverflow: "ellipsis",
+    backgroundImage: select.chevron,
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 0.75rem center",
     transitionProperty: "color, box-shadow, border-color",
     transitionDuration: "150ms",
+    ":hover": {
+      borderColor: tokens.faint,
+    },
     ":focus-visible": {
       borderColor: tokens.primary,
       boxShadow: "0 0 0 2px oklch(from " + tokens.ring + " l c h / 0.4)",
@@ -449,6 +459,7 @@ interface FoldersDraft {
   folders: Folder[] | null;
   loadError: boolean;
   counts: CollectionCounts | null;
+  folderCounts: Record<string, number> | null;
   writeError: boolean;
   dataVersion: number;
   retry(): void;
@@ -469,6 +480,7 @@ function useFoldersDraft(client: FoldersClient): FoldersDraft {
   const [folders, setFolders] = useState<Folder[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [counts, setCounts] = useState<CollectionCounts | null>(null);
+  const [folderCounts, setFolderCounts] = useState<Record<string, number> | null>(null);
   const [writeError, setWriteError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [dataVersion, setDataVersion] = useState(0);
@@ -484,11 +496,12 @@ function useFoldersDraft(client: FoldersClient): FoldersDraft {
   useEffect(() => {
     let active = true;
     setLoadError(false);
-    Promise.all([client.listFolders(), client.counts()])
-      .then(([list, summary]) => {
+    Promise.all([client.listFolders(), client.counts(), client.countFolders().catch(() => null)])
+      .then(([list, summary, nextCounts]) => {
         if (!active || !mounted.current) return;
         setFolders(list);
         setCounts(summary);
+        if (nextCounts !== null) setFolderCounts(nextCounts);
         setDataVersion((v) => v + 1);
       })
       .catch(() => {
@@ -506,10 +519,15 @@ function useFoldersDraft(client: FoldersClient): FoldersDraft {
 
   const refresh = useCallback(async (): Promise<boolean> => {
     try {
-      const [list, summary] = await Promise.all([client.listFolders(), client.counts()]);
+      const [list, summary, nextCounts] = await Promise.all([
+        client.listFolders(),
+        client.counts(),
+        client.countFolders().catch(() => null),
+      ]);
       if (mounted.current) {
         setFolders(list);
         setCounts(summary);
+        if (nextCounts !== null) setFolderCounts(nextCounts);
         setDataVersion((v) => v + 1);
         setLoadError(false);
       }
@@ -576,6 +594,7 @@ function useFoldersDraft(client: FoldersClient): FoldersDraft {
     folders,
     loadError,
     counts,
+    folderCounts,
     writeError,
     dataVersion,
     retry,
@@ -736,8 +755,8 @@ function FolderRow({
   folder,
   index,
   total,
+  count,
   client,
-  refreshVersion,
   onRename,
   onMove,
   onDeleteRequested,
@@ -746,8 +765,8 @@ function FolderRow({
   folder: Folder;
   index: number;
   total: number;
+  count: number | null;
   client: FoldersClient;
-  refreshVersion: number;
   onRename: (folderId: string, name: string) => void;
   onMove: (folderId: string, direction: "up" | "down") => void;
   onDeleteRequested: (folder: Folder, counts: FolderCounts) => void;
@@ -755,33 +774,12 @@ function FolderRow({
 }) {
   const [draft, setDraft] = useState(folder.name);
   const [editing, setEditing] = useState(false);
-  const [rowCount, setRowCount] = useState<number | null>(null);
 
   // Resync the draft to the canonical name, but never while the user is
   // mid-edit — an external refresh must not clobber an in-progress keystroke.
   useEffect(() => {
     if (!editing) setDraft(folder.name);
   }, [folder.name, editing]);
-
-  useEffect(() => {
-    // `active` alone is this effect's whole unmount guard: its deps never
-    // change without the row itself unmounting first (folderId is the row's
-    // own `key`), so there is no "stale effect, still-mounted row" case for a
-    // second, separately-toggled ref to catch.
-    let active = true;
-    client
-      .countFolder(folder.folderId)
-      .then((c) => {
-        if (active) setRowCount(c);
-      })
-      .catch(() => {
-        // The row still renders with no count rather than blocking on it; the
-        // section-level read failure is what surfaces an error to the user.
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, folder.folderId, refreshVersion]);
 
   const commit = () => {
     setEditing(false);
@@ -837,9 +835,7 @@ function FolderRow({
           if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
         }}
       />
-      <span {...stylex.props(styles.folderCount)}>
-        {rowCount !== null ? `${rowCount} posts` : "…"}
-      </span>
+      <span {...stylex.props(styles.folderCount)}>{count !== null ? `${count} posts` : "…"}</span>
       <Button
         variant="outline"
         size="sm"
@@ -1118,6 +1114,7 @@ export interface FoldersOptionsProps {
   /** The raw settings field: a Folder id, {@link ALWAYS_ASK}, or absent. */
   defaultFolderId: string | undefined;
   onPatchDefault: (defaultFolderId: string | undefined) => void;
+  saveChord?: string;
 }
 
 /**
@@ -1126,7 +1123,12 @@ export interface FoldersOptionsProps {
  * write goes through {@link FoldersClient} — this component never touches
  * storage directly and never reaches the database.
  */
-export function FoldersOptions({ client, defaultFolderId, onPatchDefault }: FoldersOptionsProps) {
+export function FoldersOptions({
+  client,
+  defaultFolderId,
+  onPatchDefault,
+  saveChord = "Alt+Shift+B",
+}: FoldersOptionsProps) {
   const draft = useFoldersDraft(client);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [browsing, setBrowsing] = useState<Folder | null>(null);
@@ -1270,8 +1272,8 @@ export function FoldersOptions({ client, defaultFolderId, onPatchDefault }: Fold
               folder={folder}
               index={index}
               total={draft.folders!.length}
+              count={draft.folderCounts?.[folder.folderId] ?? null}
               client={client}
-              refreshVersion={draft.dataVersion}
               onRename={(folderId, name) => void draft.rename(folderId, name)}
               onMove={(folderId, direction) => void draft.move(folderId, direction)}
               onDeleteRequested={(target, counts) => setPendingDelete({ folder: target, counts })}
@@ -1309,7 +1311,7 @@ export function FoldersOptions({ client, defaultFolderId, onPatchDefault }: Fold
             </option>
           ))}
         </select>
-        <p {...stylex.props(styles.mutedCompact)}>Alt+Shift+B files straight into this Folder.</p>
+        <p {...stylex.props(styles.mutedCompact)}>{saveChord} files straight into this Folder.</p>
       </div>
     </div>
   );

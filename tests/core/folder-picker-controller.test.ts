@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createFolderPickerController, type FolderSource } from "@/core/folder-picker-controller";
 import type { Folder, PostCapture } from "@/packages/folders/types";

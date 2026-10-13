@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createAppState } from "@/content/app-state";
 import type { CollectionsClient, SavedByGesture } from "@/content/collections-client";
@@ -500,7 +500,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     expect(h.selection.list()).toEqual([{ screenName: "c" }]);
   });
 
-  it("toast Undo cannot start while another assignment is active", async () => {
+  it("toast Undo waits while another assignment is active, then removes its authors", async () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
     await h.assign(LISTS[0]!);
@@ -526,7 +526,8 @@ describe("the assign run (story beats 4 & 7)", () => {
     h.controller.stopRun();
     pendingAdd.resolve();
     await run;
-    expect(h.backend.removed).toEqual([]);
+    await flush();
+    expect(h.backend.removed).toEqual(["a"]);
   });
 
   it("serializes a picker run against a concurrent default-list command", async () => {
@@ -2456,13 +2457,11 @@ describe("Alt+B — open the Folder Picker", () => {
         },
       ]),
       foldersHolding: vi.fn(async () => []),
-      saveToFolder: vi.fn(
-        async (): Promise<SaveToFolderOutcome> => ({
-          status: "saved",
-          statusId: SAVE_STATUS,
-          createdSavedPost: true,
-        }),
-      ),
+      saveToFolder: vi.fn(async (): Promise<SaveToFolderOutcome> => ({
+        status: "saved",
+        statusId: SAVE_STATUS,
+        createdSavedPost: true,
+      })),
     };
     const h = folderPickerHarness(collections, savedPost);
 
@@ -2502,13 +2501,11 @@ describe("Alt+B — open the Folder Picker", () => {
         },
       ]),
       foldersHolding: vi.fn(async () => ["fld_a"]),
-      saveToFolder: vi.fn(
-        async (): Promise<SaveToFolderOutcome> => ({
-          status: "already-there",
-          statusId: SAVE_STATUS,
-          createdSavedPost: false,
-        }),
-      ),
+      saveToFolder: vi.fn(async (): Promise<SaveToFolderOutcome> => ({
+        status: "already-there",
+        statusId: SAVE_STATUS,
+        createdSavedPost: false,
+      })),
     };
     const h = folderPickerHarness(collections, savedPost);
 
@@ -2594,12 +2591,10 @@ describe("Alt+B — open the Folder Picker", () => {
         },
       ]),
       foldersHolding: vi.fn(async () => []),
-      saveToFolder: vi.fn(
-        async (): Promise<SaveToFolderOutcome> => ({
-          status: "unsavable",
-          createdSavedPost: false,
-        }),
-      ),
+      saveToFolder: vi.fn(async (): Promise<SaveToFolderOutcome> => ({
+        status: "unsavable",
+        createdSavedPost: false,
+      })),
     };
     const h = folderPickerHarness(collections, postCell(SAVE_STATUS));
     h.controller.command("open-folder-picker");
@@ -2627,13 +2622,11 @@ describe("Alt+B — open the Folder Picker", () => {
         },
       ]),
       foldersHolding: vi.fn(async () => []),
-      saveToFolder: vi.fn(
-        async (): Promise<SaveToFolderOutcome> => ({
-          status: "saved",
-          statusId: SAVE_STATUS,
-          createdSavedPost: true,
-        }),
-      ),
+      saveToFolder: vi.fn(async (): Promise<SaveToFolderOutcome> => ({
+        status: "saved",
+        statusId: SAVE_STATUS,
+        createdSavedPost: true,
+      })),
     };
     const h = folderPickerHarness(collections, savedPost);
     h.controller.command("open-folder-picker");
@@ -2698,13 +2691,11 @@ describe("save gestures work in thread pages (filter out of scope)", () => {
       },
     ]),
     foldersHolding: vi.fn(async () => []),
-    saveToFolder: vi.fn(
-      async (): Promise<SaveToFolderOutcome> => ({
-        status: "saved",
-        statusId: SAVE_STATUS,
-        createdSavedPost: true,
-      }),
-    ),
+    saveToFolder: vi.fn(async (): Promise<SaveToFolderOutcome> => ({
+      status: "saved",
+      statusId: SAVE_STATUS,
+      createdSavedPost: true,
+    })),
   });
 
   it("Alt+Shift+B saves to the default Folder on a thread page (filterInScope false)", async () => {
@@ -2772,5 +2763,101 @@ describe("save gestures work in thread pages (filter out of scope)", () => {
 
     expect(collections.saveToFolder).toHaveBeenCalledOnce();
     expect(toastTitles(h)).toContain("Saved to Alpha");
+  });
+});
+
+describe("state-machine regressions (docs/state-machines.md)", () => {
+  const undoIndex = (toast: { actions?: Array<{ label: string }> } | undefined): number =>
+    toast?.actions?.findIndex((action) => action.label === "Undo") ?? -1;
+
+  it("an older save toast's Undo reverses its own save, not the newer one", async () => {
+    const answers = [
+      savedOutcome({ statusId: "111", folderName: "Research" }),
+      savedOutcome({ statusId: "222", folderName: "Research" }),
+    ];
+    const h = saveHarness(async () => answers.shift() as DefaultSaveOutcome, postCell(SAVE_STATUS));
+    h.controller.command("save-to-default-folder");
+    await settle();
+    h.controller.command("save-to-default-folder");
+    await settle();
+    const [first, second] = h.toasts.toasts.value;
+
+    h.toasts.act(first!.id, undoIndex(first));
+    await settle();
+    expect(h.undone.map((save) => save.statusId)).toEqual(["111"]);
+
+    h.toasts.act(second!.id, undoIndex(second));
+    await settle();
+    expect(h.undone.map((save) => save.statusId)).toEqual(["111", "222"]);
+  });
+
+  it("an assign toast's Undo still removes its authors after a filter command re-armed Z", async () => {
+    const filter = createFilterStore({ storage: memoryArea(), navLanguages: ["en"] });
+    const h = harness({ filter });
+    h.selection.add({ screenName: "a" });
+    await h.assign(LISTS[0] as XList);
+    const toast = h.toasts.toasts.value[0];
+    h.controller.command("toggle-filter");
+    const enabledAfterToggle = filter.state.value.enabled;
+
+    h.toasts.act(toast!.id, undoIndex(toast));
+    await flush();
+
+    expect(h.backend.removed).toEqual(["a"]);
+    expect(filter.state.value.enabled).toBe(enabledAfterToggle);
+    filter.dispose();
+  });
+
+  it("an assignment chosen while an Undo is running closes the picker and runs afterwards", async () => {
+    const h = harness();
+    h.selection.add({ screenName: "a" });
+    await h.assign(LISTS[0] as XList);
+    const gate = deferred<void>();
+    h.backend.removeMember = async (_list, author) => {
+      await gate.promise;
+      h.backend.removed.push(author.screenName);
+    };
+    h.undo.trigger();
+    await flush();
+
+    h.selection.add({ screenName: "b" });
+    h.controller.openPicker();
+    const chosen = h.assign(LISTS[1] as XList);
+    await flush();
+    expect(h.app.pickerOpen.value).toBe(false);
+    expect(h.backend.added).toEqual(["a"]);
+
+    gate.resolve();
+    await chosen;
+    expect(h.backend.added).toEqual(["a", "b"]);
+  });
+
+  it("a default-list command that resumes behind a modal opens no second modal", async () => {
+    const real = createSettings(memoryArea());
+    const defaults = await real.get();
+    const read = deferred<typeof defaults>();
+    const h = harness({ settings: { ...real, get: () => read.promise } });
+
+    h.controller.command("add-to-default-list");
+    h.controller.command("help");
+    expect(h.app.shortcutsOpen.value).toBe(true);
+    read.resolve(defaults);
+    await flush();
+
+    expect(h.app.pickerOpen.value).toBe(false);
+    expect(h.app.shortcutsOpen.value).toBe(true);
+    expect(h.backend.added).toEqual([]);
+  });
+
+  it("a repeated default-list key press during the lookup assigns once", async () => {
+    const h = harness();
+    await h.settings.set({ defaultList: { ownerUserId: OWNER.userId, listId: "L1" } });
+
+    h.controller.command("add-to-default-list");
+    h.controller.command("add-to-default-list");
+    await flush();
+    await flush();
+
+    expect(h.backend.added).toEqual(["jane"]);
   });
 });

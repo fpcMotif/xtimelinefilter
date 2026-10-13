@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 // The options entry only mounts OptionsApp into #root; mock preact's render so
 // importing the module is a pure wiring assertion (no real DOM tree built).

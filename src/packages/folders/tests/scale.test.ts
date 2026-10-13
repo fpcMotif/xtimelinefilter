@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "bun:test";
 
 import type { CollectionStore } from "../types";
 import { capture, freshStore } from "./fixtures";

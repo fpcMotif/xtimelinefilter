@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
 import { FilterPanel } from "@/ui/filter-panel";

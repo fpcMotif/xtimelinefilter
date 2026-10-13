@@ -14,7 +14,7 @@ import { installHoverTracker } from "@/content/hover-tracker";
 import { DEFAULT_KEYMAP, installKeyboardLayer } from "@/content/keyboard";
 import { outermostTweet } from "@/content/outermost-tweet";
 import { createOverlayLifecycle } from "@/content/overlay-lifecycle";
-import { isInScope, onRouteChange, resolveScope } from "@/content/route";
+import { isInScope, onPathChange, resolveScope } from "@/content/route";
 import { createScannerHealth } from "@/content/scanner-health";
 import { installSelectTap } from "@/content/select-tap";
 import { Selectors, SYNTHETIC_EVENT_FLAG } from "@/content/selectors";
@@ -311,7 +311,7 @@ async function install(
         },
       }),
     );
-    own(onRouteChange(() => filter.sync()));
+    own(onPathChange(() => filter.sync()));
 
     // Selector breakage detection (story beat 8).
     const health = createScannerHealth({
@@ -357,7 +357,8 @@ async function install(
     if (location.hash === WELCOME_HASH) {
       appState.welcomeOpen.value = true;
       history.replaceState(null, "", location.pathname + location.search);
-    } else if (!(await coach.isOnboarded())) {
+    } else if (!(await coach.isOnboarded()) && !appState.modalOpen()) {
+      // Keys are live during the read, so a Picker may have opened. One modal at a time.
       appState.welcomeOpen.value = true;
     }
 

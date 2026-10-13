@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { assignAuthorsToList, removeAuthorsFromList } from "@/core/actions/assign-to-list";
 import type { TweetAuthor } from "@/core/selection-store";
@@ -146,10 +146,10 @@ describe("assignAuthorsToList", () => {
   it("uses the default sleep and default jitter options", async () => {
     const api = new FakeApi();
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
-    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation((cb) => {
+    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((cb: unknown) => {
       if (typeof cb === "function") cb();
       return 1 as unknown as ReturnType<typeof setTimeout>;
-    });
+    }) as unknown as typeof setTimeout);
 
     await assignAuthorsToList([a("x"), a("y")], LIST, api, { delayMs: 0 });
 
@@ -281,10 +281,10 @@ describe("removeAuthorsFromList — undo under the same policy", () => {
   it("uses the default sleep between removes", async () => {
     const api = new FakeApi();
     const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
-    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation((cb) => {
+    const timeout = vi.spyOn(globalThis, "setTimeout").mockImplementation(((cb: unknown) => {
       if (typeof cb === "function") cb();
       return 1 as unknown as ReturnType<typeof setTimeout>;
-    });
+    }) as unknown as typeof setTimeout);
 
     await removeAuthorsFromList([a("x"), a("y")], LIST, api, { delayMs: 0 });
 

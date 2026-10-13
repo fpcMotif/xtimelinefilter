@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "flashwright/test";
 
 // Exercises the REAL built content bundle in headless Chromium with a stubbed
 // chrome.* API — no extension loading (so no display needed) and no live X
@@ -46,7 +46,7 @@ function contentBundle(): string {
   // The real content chunk, NOT the crxjs `main.tsx-loader-*.js` shim (which
   // needs chrome.runtime.getURL and the extension runtime).
   const file = readdirSync(DIST).find(
-    (n) => /^main\.tsx-.*\.js$/.test(n) && !n.includes("-loader-"),
+    (n) => /^(?:src-content-)?main\.tsx-.*\.js$/.test(n) && !n.includes("-loader-"),
   );
   if (!file) throw new Error("Build the extension first: `bun run build`");
   return file;

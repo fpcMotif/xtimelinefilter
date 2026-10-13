@@ -1,2 +1,13 @@
 [env]
 env = false
+
+[test]
+root = "."
+preload = ["./tests/dom-preload.ts", "./tests/stylex-preload.ts", "./tests/setup.ts"]
+pathIgnorePatterns = [
+  "e2e/**",
+  "node_modules/**",
+  "dist/**",
+  "reference/**",
+  "scripts/design-cards/**",
+]

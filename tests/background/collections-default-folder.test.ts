@@ -1,5 +1,6 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import type { CacheObservation } from "@/core/cache-observation";

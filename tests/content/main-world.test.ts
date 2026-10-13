@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 // main-world.ts is the MAIN-world activator injected at document_start: it has
 // no exports, it registers a window "message" listener and marks the page ready

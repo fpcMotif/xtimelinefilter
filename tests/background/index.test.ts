@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { UNINSTALL_FORM_URL, WELCOME_URL } from "@/background/lifecycle";
 

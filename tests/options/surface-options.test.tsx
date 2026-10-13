@@ -1,5 +1,6 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render } from "@testing-library/preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
 import { DEFAULT_SETTINGS } from "@/core/settings";
@@ -130,7 +131,7 @@ describe("PresetManager", () => {
     fireEvent.input(r.getByLabelText(/new preset name/i), {
       target: { value: "   " },
     });
-    fireEvent.click(r.getByLabelText(/save preset/i));
+    expect(r.getByLabelText(/save preset/i).hasAttribute("disabled")).toBe(true);
     expect(spy).not.toHaveBeenCalled();
   });
 });

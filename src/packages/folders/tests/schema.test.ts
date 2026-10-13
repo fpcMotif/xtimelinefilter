@@ -1,5 +1,6 @@
+import { describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
 
 import { createCollectionStore, FOLDERS_DB_NAME, FOLDERS_DB_VERSION } from "../index";
 
@@ -116,7 +117,9 @@ describe("the local database's declared schema", () => {
         Object.keys(expected.indexes).toSorted(),
       );
       for (const [indexName, keyPath] of Object.entries(expected.indexes)) {
-        expect(store.index(indexName).keyPath, `${name}.${indexName}.keyPath`).toEqual(keyPath);
+        expect(store.index(indexName).keyPath, `${name}.${indexName}.keyPath`).toEqual<unknown>(
+          keyPath,
+        );
       }
     }
     db.close();

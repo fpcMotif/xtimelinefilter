@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
 import * as protocol from "@/core/protocol";
 import {
@@ -361,7 +361,7 @@ describe("worker Filter protocol", () => {
       .mockResolvedValueOnce({ ok: true, state: { criteria: {} } });
     globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
 
-    await expect(requestFilterRead(defaults)).resolves.toEqual(valid);
+    await expect(requestFilterRead(defaults)).resolves.toEqual<unknown>(valid);
     await expect(
       requestFilterCommand({ type: "cycle", id: "kind:video" }, defaults),
     ).rejects.toThrow("Invalid filter response");

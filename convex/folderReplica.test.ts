@@ -1,6 +1,7 @@
-// @vitest-environment edge-runtime
+/// <reference types="bun" />
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { api } from "./_generated/api";
 import { MAX_REPLICA_MUTATIONS } from "./folderReplica";

@@ -94,6 +94,7 @@ export type CollectionsOperation =
   | "list-bookmark-evidence"
   | "count-folder"
   | "count-folder-shared"
+  | "count-folders"
   | "counts"
   | "read-folder-page"
   | "save-to-default-folder"
@@ -174,6 +175,7 @@ export type CollectionsRequest =
   | { type: typeof TYPE; operation: "count-folder"; folderId: string }
   /** Adds the O(posts-in-folder) shared count; only the delete confirmation asks. */
   | { type: typeof TYPE; operation: "count-folder-shared"; folderId: string }
+  | { type: typeof TYPE; operation: "count-folders" }
   | { type: typeof TYPE; operation: "counts" }
   | {
       type: typeof TYPE;
@@ -247,6 +249,7 @@ export type CollectionsSuccess =
   | { evidence: BookmarkEvidence[] }
   | { count: number }
   | FolderCounts
+  | { folderCounts: Record<string, number> }
   | { counts: CollectionCounts }
   | { page: FolderPage }
   | { defaultSave: DefaultSaveOutcome }
@@ -359,6 +362,7 @@ const REQUEST_KEYS: Record<CollectionsOperation, readonly string[]> = {
   "list-bookmark-evidence": ["type", "operation", "statusId"],
   "count-folder": ["type", "operation", "folderId"],
   "count-folder-shared": ["type", "operation", "folderId"],
+  "count-folders": ["type", "operation"],
   counts: ["type", "operation"],
   "read-folder-page": ["type", "operation", "folderId", "limit", "cursor"],
   "save-to-default-folder": ["type", "operation", "capture", "token"],
@@ -395,6 +399,7 @@ export function isCollectionsRequest(msg: unknown): msg is CollectionsRequest {
 
   switch (operation) {
     case "begin":
+    case "count-folders":
     case "counts":
     case "sync-now":
     case "replica-status":
@@ -532,6 +537,15 @@ const isCounts = (value: unknown): value is CollectionCounts =>
   value.folders <= MAX_LIVE_FOLDERS &&
   nonNegativeInt(value.savedPosts);
 
+const isFolderCountsMap = (value: unknown): value is Record<string, number> => {
+  if (!record(value)) return false;
+  const entries = Object.entries(value);
+  return (
+    entries.length <= MAX_LIVE_FOLDERS &&
+    entries.every(([key, count]) => folderId(key) && nonNegativeInt(count))
+  );
+};
+
 const isReplicaStatus = (value: unknown): value is CollectionReplicaStatus =>
   record(value) &&
   keysAre(value, ["state", "updatedAt", "error", "conflicts"]) &&
@@ -588,6 +602,8 @@ function validateSuccess(request: CollectionsRequest, response: Record<string, u
         nonNegativeInt(payload.count) &&
         nonNegativeInt(payload.shared)
       );
+    case "count-folders":
+      return only("folderCounts", isFolderCountsMap);
     case "counts":
       return only("counts", isCounts);
     case "read-folder-page":

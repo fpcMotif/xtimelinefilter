@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 // Stub the only true external boundary: the Convex HTTP client. Shared spies are
 // hoisted so the (hoisted) vi.mock factory can close over them, letting us assert

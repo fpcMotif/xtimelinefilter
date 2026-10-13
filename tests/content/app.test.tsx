@@ -1,6 +1,7 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
 import { signal } from "@preact/signals-core";
 import { cleanup, render, waitFor } from "@testing-library/preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App, OverlayBinding } from "@/content/app";
 import { createAppState } from "@/content/app-state";

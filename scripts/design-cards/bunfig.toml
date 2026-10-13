@@ -1,0 +1,6 @@
+[env]
+env = false
+
+[test]
+root = "."
+preload = ["./tests/dom-preload.ts", "./tests/stylex-preload.ts", "./tests/setup.ts"]

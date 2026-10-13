@@ -5,6 +5,7 @@ import { LINK_DEST_LABELS } from "@/core/filter-criteria";
 import type { FilterStore } from "@/core/filter-store";
 import type { LinkDest } from "@/core/filter-types";
 import { Button, Input } from "@/ui/components";
+import { select } from "@/ui/select.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 import { useSignalValue } from "@/ui/use-signal-value";
 
@@ -118,11 +119,19 @@ const styles = stylex.create({
     borderWidth: "1px",
     borderStyle: "solid",
     paddingLeft: "0.75rem",
-    paddingRight: "0.75rem",
+    paddingRight: "2rem",
     fontSize: tokens.textSm,
     outline: "none",
+    appearance: "none",
+    cursor: "pointer",
+    backgroundImage: select.chevron,
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 0.75rem center",
     transitionProperty: "color, box-shadow, border-color",
     transitionDuration: "150ms",
+    ":hover": {
+      borderColor: tokens.faint,
+    },
     ":focus-visible": {
       borderColor: tokens.primary,
       boxShadow: `0 0 0 2px oklch(from ${tokens.ring} l c h / 0.4)`,

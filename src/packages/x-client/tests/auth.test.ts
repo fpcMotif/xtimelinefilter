@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createDocumentAuth, PUBLIC_WEB_BEARER } from "@/packages/x-client/auth";
 import { XApiError } from "@/packages/x-client/types";

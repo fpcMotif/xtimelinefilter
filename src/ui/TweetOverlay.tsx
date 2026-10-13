@@ -40,7 +40,7 @@ const styles = stylex.create({
     borderStyle: "solid",
     fontSize: tokens.textXs,
     lineHeight: 1,
-    transitionProperty: "opacity, border-color",
+    transitionProperty: "opacity, transform, border-color, background-color, color",
     transitionDuration: "150ms",
     transitionTimingFunction: tokens.easeOut,
     outline: "none",

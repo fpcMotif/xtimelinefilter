@@ -59,7 +59,7 @@ function previouslyFocusedElement(container: HTMLElement): HTMLElement | null {
  * an open Shadow DOM, and a container-level listener works across that boundary
  * without depending on event retargeting.
  */
-export function useFocusTrap(containerRef: RefObject<HTMLElement>, active = true): void {
+export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active = true): void {
   useEffect(() => {
     if (!active) return;
     const container = containerRef.current;

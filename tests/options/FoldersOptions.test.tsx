@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { ALWAYS_ASK } from "@/core/settings-domain";
 import type { FoldersClient } from "@/options/folders-client";
@@ -130,6 +131,12 @@ function fakeFoldersClient(seed: string[] = []) {
       }
       return { count: mine.size, shared };
     },
+    async countFolders() {
+      calls.push("countFolders");
+      return Object.fromEntries(
+        folders.filter((f) => !f.deletedAt).map((f) => [f.folderId, held(f.folderId).size]),
+      );
+    },
     async counts() {
       calls.push("counts");
       const distinct = new Set<string>();
@@ -225,6 +232,22 @@ describe("FoldersOptions — reading", () => {
     expect(await r.findByText(/3 saved posts total, across 2 Folders/)).toBeTruthy();
   });
 
+  it("reads all Folder counts in one batch without per-row countFolder calls", async () => {
+    const fake = fakeFoldersClient(["Alpha", "Beta", "Gamma"]);
+    const [alpha, beta] = fake.folders();
+    fake.seedMembership(alpha!.folderId, "1");
+    fake.seedMembership(beta!.folderId, "2");
+    fake.seedMembership(beta!.folderId, "3");
+
+    const r = renderFolders(fake.client);
+
+    await waitFor(() => expect(r.getByText("1 posts")).toBeTruthy());
+    expect(r.getByText("2 posts")).toBeTruthy();
+    expect(r.getByText("0 posts")).toBeTruthy();
+    expect(fake.calls.includes("countFolders")).toBe(true);
+    expect(fake.calls.includes("countFolder")).toBe(false);
+  });
+
   it("shows an inviting empty state, not an error, with zero Folders", async () => {
     const fake = fakeFoldersClient([]);
     const r = renderFolders(fake.client);
@@ -249,7 +272,7 @@ describe("FoldersOptions — reading", () => {
   it("shows a row with no count, never an error, when just that row's count read fails", async () => {
     const client: FoldersClient = {
       ...fakeFoldersClient(["Research"]).client,
-      countFolder: () => Promise.reject(new Error("offline")),
+      countFolders: () => Promise.reject(new Error("offline")),
     };
     const r = renderFolders(client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -653,21 +676,22 @@ describe("FoldersOptions — late async work is dropped after unmount", () => {
   });
 
   it("drops a row's count read that resolves after unmount", async () => {
-    const count = deferred<number>();
+    const fake = fakeFoldersClient(["Research"]);
+    const folderId = fake.folders()[0]!.folderId;
+    const count = deferred<Record<string, number>>();
+    let countCalls = 0;
     const client: FoldersClient = {
-      ...fakeFoldersClient(["Research"]).client,
-      countFolder: () => count.promise,
+      ...fake.client,
+      syncNow: async () => CURRENT_STATUS,
+      countFolders: () => {
+        countCalls += 1;
+        return countCalls === 1 ? Promise.resolve({ [folderId]: 1 }) : count.promise;
+      },
     };
     const r = renderFolders(client);
-    await waitFor(() => expect(r.getByLabelText("Rename Research")).toBeTruthy());
-    // The label existing only proves the row rendered, not that its own
-    // countFolder effect has actually run yet — passive effects flush on a
-    // macrotask, so a microtask await races ahead of it. A real timeout lets
-    // it settle before unmounting, or there is nothing yet for this test to
-    // interrupt.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await waitFor(() => expect(countCalls).toBe(2));
     r.unmount();
-    count.resolve(3);
+    count.resolve({ [folderId]: 3 });
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();

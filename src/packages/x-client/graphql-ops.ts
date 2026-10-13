@@ -459,7 +459,7 @@ export function createGraphqlCatalogResolver(
         const age = cached ? now() - cached.fetchedAt : null;
         if (cached && typeof age === "number" && Number.isFinite(age) && age >= 0 && age < ttl) {
           const compatible = compatibleCachedCatalog(cached.catalog);
-          if (compatible) return (memo = compatible);
+          if (compatible) return (memo ??= compatible);
         }
       } catch {
         // Broken storage is an empty cache.

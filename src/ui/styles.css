@@ -103,6 +103,13 @@
     line-height: 1.5;
   }
 
+  :host > div {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    color: var(--foreground);
+    line-height: 1.5;
+  }
+
   /* Extension pages (popup + options) are NOT Shadow DOM, so paint the canvas
      here. The `body` selector never matches inside an overlay's shadow root, so
      this leaves the on-x.com surfaces transparent. */
@@ -196,28 +203,6 @@
   :root[data-hc] {
     --primary: oklch(0.849 0.123 72.1);
     --ring: oklch(0.849 0.123 72.1);
-  }
-}
-
-@layer utilities {
-  .shadow-elevated {
-    box-shadow: var(--shadow-elevated);
-  }
-
-  .shadow-pop {
-    box-shadow: var(--shadow-pop);
-  }
-
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border-width: 0;
   }
 }
 

@@ -1,5 +1,6 @@
+import { describe, expect, it } from "bun:test";
+
 import { fireEvent, render } from "@testing-library/preact";
-import { describe, expect, it } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
 import { LinkRulesEditor, MyLanguagesEditor } from "@/options/FilterOptions";
@@ -48,7 +49,7 @@ describe("LinkRulesEditor", () => {
   it("rejects a blank host", () => {
     const store = createFilterStore({ navLanguages: ["en"] });
     const r = render(<LinkRulesEditor store={store} />);
-    fireEvent.click(r.getByRole("button", { name: /add rule/i }));
+    expect(r.getByRole("button", { name: /add rule/i }).hasAttribute("disabled")).toBe(true);
     expect(store.state.value.linkRules).toEqual([]);
   });
 

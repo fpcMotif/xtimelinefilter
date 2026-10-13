@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { localArea, rawLocalArea, syncArea } from "@/core/storage-areas";
 import { STORAGE_KEYS } from "@/core/storage-keys";

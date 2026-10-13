@@ -1,5 +1,6 @@
+import { describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
 
 import { createCollectionStore } from "@/packages/folders";
 import type { PostCapture } from "@/packages/folders/types";

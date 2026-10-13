@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { CRITERIA, CRITERIA_BY_ID, CRITERIA_GROUPS } from "@/core/filter-criteria";
 import type { Facets, FilterState } from "@/core/filter-types";

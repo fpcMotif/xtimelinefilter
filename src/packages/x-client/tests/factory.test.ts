@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { DomXListApi } from "@/packages/x-client/dom-api";
 import type { PageDriver } from "@/packages/x-client/dom-page-driver";

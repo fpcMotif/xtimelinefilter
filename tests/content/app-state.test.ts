@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { createAppState } from "@/content/app-state";
 import { createSelectionStore } from "@/core/selection-store";

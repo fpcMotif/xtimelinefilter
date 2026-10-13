@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { StorageLike } from "@/core/storage-areas";
 import { syncedStore } from "@/core/synced-store";

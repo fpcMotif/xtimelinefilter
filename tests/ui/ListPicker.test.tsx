@@ -1,5 +1,6 @@
-import { fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+import { act, fireEvent, render, waitFor } from "@testing-library/preact";
 
 import type { ListCache } from "@/core/list-cache";
 import { createPickerController } from "@/core/picker-controller";
@@ -308,10 +309,14 @@ describe("ListPicker", () => {
     const input = screen.input();
     const listbox = screen.getByRole("listbox");
     expect(input.getAttribute("aria-controls")).toBe(listbox.id);
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[0]?.id,
+    );
 
     fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[1]?.id,
+    );
   });
 
   it("stops owned combobox keys before they reach the page", async () => {
@@ -364,7 +369,9 @@ describe("ListPicker", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(shadow.activeElement).toBe(input);
 
-    rendered.unmount();
+    await act(() => {
+      rendered.unmount();
+    });
     expect(document.activeElement).toBe(outside);
     host.remove();
     outside.remove();

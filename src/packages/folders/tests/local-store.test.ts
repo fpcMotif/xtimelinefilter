@@ -1,5 +1,6 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { FOLDER_ID_RE } from "../ids";
 import { createCollectionStore } from "../index";

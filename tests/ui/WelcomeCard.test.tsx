@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { UI_LAYER } from "@/ui/layers";
 import { WelcomeCard } from "@/ui/WelcomeCard";

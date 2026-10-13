@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createCoach, DECAY_ASSIGNS, DECAY_MS } from "@/core/coach";
 import type { StorageLike } from "@/core/settings";

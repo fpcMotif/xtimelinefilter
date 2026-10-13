@@ -13,6 +13,7 @@ import { Stores } from "./schema";
 const PUSH_BATCH_SIZE = 256;
 const PULL_PAGE_SIZE = 100;
 const MAX_ERROR_LENGTH = 512;
+const INTERRUPTED_SYNC = "The last Folder sync did not finish.";
 
 class ReplicaSyncCancelled extends Error {}
 
@@ -167,6 +168,8 @@ const LOCAL_ONLY: CollectionReplicaStatus = {
  * bookkeeping into the account-free Collection Store interface.
  */
 export class LocalCollectionReplica {
+  private readonly running = new Set<string>();
+
   constructor(
     private readonly db: IDBDatabase,
     private readonly keyRange: typeof IDBKeyRange,
@@ -609,7 +612,13 @@ export class LocalCollectionReplica {
 
   async status(config: CollectionReplicaConfig): Promise<CollectionReplicaStatus> {
     const row = await this.statusRow(config);
-    return row ? cloneStatus(row) : cloneStatus(LOCAL_ONLY);
+    if (!row) return cloneStatus(LOCAL_ONLY);
+    // A persisted "syncing" outlives a cancelled sync and a killed service
+    // worker. Only a sync this instance is running makes it true.
+    if (row.state === "syncing" && !this.running.has(config.configurationId)) {
+      return { ...cloneStatus(row), state: "failed", error: INTERRUPTED_SYNC };
+    }
+    return cloneStatus(row);
   }
 
   async synchronize(
@@ -618,6 +627,19 @@ export class LocalCollectionReplica {
     signal?: AbortSignal,
   ): Promise<CollectionReplicaStatus> {
     if (signal?.aborted) return cloneStatus(LOCAL_ONLY);
+    this.running.add(config.configurationId);
+    try {
+      return await this.runSynchronize(config, remote, signal);
+    } finally {
+      this.running.delete(config.configurationId);
+    }
+  }
+
+  private async runSynchronize(
+    config: CollectionReplicaConfig,
+    remote: CollectionReplicaRemote,
+    signal?: AbortSignal,
+  ): Promise<CollectionReplicaStatus> {
     await this.setStatus(config, {
       state: "syncing",
       updatedAt: now(),

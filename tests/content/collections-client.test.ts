@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { createCollectionsClient } from "@/content/collections-client";
 import type { PostCapture } from "@/packages/folders/types";

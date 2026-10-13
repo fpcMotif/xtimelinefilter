@@ -40,7 +40,7 @@ import {
   WAKE_TOAST,
 } from "@/core/strings";
 import type { ToastAction, ToastSpec, ToastStore } from "@/core/toast-store";
-import { UNDO_WINDOW_MS, type UndoRegistry } from "@/core/undo";
+import { UNDO_WINDOW_MS, type UndoHandle, type UndoRegistry } from "@/core/undo";
 import type { PostCapture, SaveOutcome } from "@/packages/folders/types";
 import { membershipIdentityOf, NullMembershipStore } from "@/packages/membership-store";
 import type { MembershipChange, MembershipStore, Owner } from "@/packages/membership-store/types";
@@ -176,6 +176,15 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   let stopRequested = false;
   let activeAssignment = false;
   let activeUndo = false;
+  let resolvingDefaultList = false;
+  // Settles when the run or undo holding the List-mutation slot releases it.
+  let slotReleased: Promise<void> = Promise.resolve();
+  let releaseSlot = (): void => {};
+  const holdSlot = (): void => {
+    slotReleased = new Promise((resolve) => {
+      releaseSlot = resolve;
+    });
+  };
   let lastSource: AssignSource = "pointer";
   let individualSelections = 0; // session-scoped, feeds the select-mode nudge
   let mirrorWarned = false; // C1: first Mirror failure is surfaced once, then silent
@@ -247,8 +256,11 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     api: XListApi,
   ): Promise<void> {
     if (!ownsTarget(owner, currentOwner())) return;
-    if (activeAssignment || activeUndo) return;
+    // The user already spent this Undo. Wait for the slot instead of dropping it.
+    while (activeAssignment || activeUndo) await slotReleased;
+    if (!ownsTarget(owner, currentOwner())) return;
     activeUndo = true;
+    holdSlot();
     try {
       const results = await removeAuthorsFromList(authors, list, api, {
         ...deps.assignOpts,
@@ -273,6 +285,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       toasts.show({ kind: "info", title: removedLine(n, list.name) });
     } finally {
       activeUndo = false;
+      releaseSlot();
     }
   }
 
@@ -281,8 +294,14 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     listTarget: { owner: Owner | null; list: XList },
     source: AssignSource,
   ): Promise<void> {
-    if (authors.length === 0 || activeAssignment || activeUndo) return;
+    if (authors.length === 0 || activeAssignment) return;
+    // The Picker consumed its one choice, so it closes whatever happens next.
+    app.pickerOpen.value = false;
+    app.reviewOpen.value = false;
+    while (activeUndo) await slotReleased;
+    if (activeAssignment) return;
     activeAssignment = true;
+    holdSlot();
     try {
       const actingOwner = currentOwner();
       if (!ownsTarget(listTarget.owner, actingOwner)) return;
@@ -290,8 +309,6 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       // One run is deliberately pinned to one adapter. A settings change takes
       // effect for the next user action, never halfway through this paced loop.
       const api = backend.snapshot();
-      app.pickerOpen.value = false;
-      app.reviewOpen.value = false;
       stopRequested = false;
       let ownerChanged = false;
       if (actingOwner && deps.usage)
@@ -338,9 +355,10 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       for (const screenName of fb.deselect) selection.remove(screenName);
       void coach.recordAssign();
 
-      if (fb.actions.includes("undo") && fb.undoable.length > 0) {
-        undo.arm(() => void undoAdds(fb.undoable, listTarget.owner, list, api), UNDO_WINDOW_MS);
-      }
+      const undoHandle =
+        fb.actions.includes("undo") && fb.undoable.length > 0
+          ? undo.arm(() => void undoAdds(fb.undoable, listTarget.owner, list, api), UNDO_WINDOW_MS)
+          : undefined;
       const actions: ToastAction[] = fb.actions.map((kind) => {
         if (kind === "view-list") {
           return {
@@ -353,7 +371,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
             label: UNDO,
             kbd: "Z",
             run: () => {
-              undo.trigger();
+              undoHandle?.run();
             },
           };
         }
@@ -377,6 +395,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     } finally {
       app.running.value = null;
       activeAssignment = false;
+      releaseSlot();
     }
   }
 
@@ -424,6 +443,24 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       nudge();
       return;
     }
+    if (resolvingDefaultList) return;
+    resolvingDefaultList = true;
+    try {
+      await resolveDefaultList(author);
+    } finally {
+      resolvingDefaultList = false;
+    }
+  }
+
+  async function resolveDefaultList(author: TweetAuthor): Promise<void> {
+    // command() admitted this key with no modal and no run. Each lookup below
+    // yields, so the same gate is checked again before anything opens or runs.
+    const superseded = (): boolean => app.modalOpen() || activeAssignment;
+    const fallBackToPicker = (): void => {
+      if (superseded()) return;
+      selection.add(author);
+      openPicker("keyboard");
+    };
 
     // A settings read only chooses the fast path. It must not make this
     // keyboard command fail or lose its target.
@@ -432,8 +469,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     try {
       ({ defaultList, defaultListId } = await settings.get());
     } catch {
-      selection.add(author);
-      openPicker("keyboard");
+      fallBackToPicker();
       return;
     }
     const owner = currentOwner();
@@ -442,15 +478,13 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     if (defaultTarget && owner && defaultTarget.ownerUserId === owner.userId) {
       lists = (await cache.cached(owner).catch((): null => null)) ?? [];
       if (!ownsTarget(owner, currentOwner())) {
-        selection.add(author);
-        openPicker("keyboard");
+        fallBackToPicker();
         return;
       }
     } else if (!defaultTarget && defaultListId && owner) {
       lists = await cache.refresh(owner).catch((): XList[] => []);
       if (!ownsTarget(owner, currentOwner())) {
-        selection.add(author);
-        openPicker("keyboard");
+        fallBackToPicker();
         return;
       }
       if (lists.some((candidate) => candidate.id === defaultListId)) {
@@ -465,19 +499,19 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     }
     const list = lists.find((candidate) => candidate.id === defaultTarget?.listId);
     if (!list) {
-      selection.add(author);
-      openPicker("keyboard");
+      fallBackToPicker();
       return;
     }
+    if (superseded()) return;
     await runAssign([author], { owner: owner!, list }, "keyboard");
   }
 
   interface QuickActionOptions<T> {
     attempt(): Promise<T>;
-    /** Side effect run on success before the toast (e.g. arming an undo). */
-    onOk?(result: T): void;
+    /** Runs on success before the toast. Returns the undo it armed, if any. */
+    onOk?(result: T): UndoHandle | undefined;
     /** null = stay fully silent (no success, no failure copy applies here). */
-    successToast(result: T): ToastSpec | null;
+    successToast(result: T, armed: UndoHandle | undefined): ToastSpec | null;
     failTitle: string;
     /** Absent = the no-retry variant (danger toast with no actions). */
     retry?(): void;
@@ -487,8 +521,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   async function quickAction<T>(opts: QuickActionOptions<T>): Promise<void> {
     try {
       const result = await opts.attempt();
-      opts.onOk?.(result);
-      const toast = opts.successToast(result);
+      const armed = opts.onOk?.(result);
+      const toast = opts.successToast(result, armed);
       if (toast) toasts.show(toast);
     } catch {
       toasts.show({
@@ -523,8 +557,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       onOk: (outcome) => {
         // "Already there" wrote nothing, so arming Undo would evict whatever
         // useful Undo the user already had for something that reverses nothing.
-        if (outcome.status !== "saved" || outcome.saved !== "created") return;
-        undo.arm(
+        if (outcome.status !== "saved" || outcome.saved !== "created") return undefined;
+        return undo.arm(
           () =>
             void folders.undoSave({
               folderId: outcome.folderId,
@@ -534,7 +568,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
           UNDO_WINDOW_MS,
         );
       },
-      successToast: (outcome) => {
+      successToast: (outcome, armed) => {
         if (outcome.status === "unsavable") return { kind: "danger", title: CANNOT_SAVE_POST };
         if (outcome.status === "ask") return { kind: "info", title: NO_DEFAULT_FOLDER };
         if (outcome.saved === "already-there")
@@ -543,7 +577,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
           kind: "success",
           title: savedToFolderLine(outcome.folderName),
           durationMs: UNDO_WINDOW_MS,
-          actions: [{ label: UNDO, kbd: "Z", run: () => void undo.trigger() }],
+          actions: [{ label: UNDO, kbd: "Z", run: () => void armed?.run() }],
         };
       },
       failTitle: SAVE_FAILED,
@@ -576,8 +610,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     await quickAction({
       attempt,
       onOk: (outcome) => {
-        if (outcome.status !== "saved") return;
-        undo.arm(
+        if (outcome.status !== "saved") return undefined;
+        return undo.arm(
           () =>
             void folders.undoSave({
               folderId,
@@ -587,7 +621,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
           UNDO_WINDOW_MS,
         );
       },
-      successToast: (outcome) => {
+      successToast: (outcome, armed) => {
         if (outcome.status === "unsavable") return { kind: "danger", title: CANNOT_SAVE_POST };
         if (outcome.status === "already-there")
           return { kind: "info", title: alreadyInFolderLine(folderName) };
@@ -595,7 +629,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
           kind: "success",
           title: savedToFolderLine(folderName),
           durationMs: UNDO_WINDOW_MS,
-          actions: [{ label: UNDO, kbd: "Z", run: () => void undo.trigger() }],
+          actions: [{ label: UNDO, kbd: "Z", run: () => void armed?.run() }],
         };
       },
       failTitle: SAVE_FAILED,
@@ -607,7 +641,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     return quickAction({
       attempt: () => quick.mute(author.screenName),
       onOk: () => undo.arm(() => void unmuteAuthor(author), UNDO_WINDOW_MS),
-      successToast: () => ({
+      successToast: (_result, armed) => ({
         kind: "success",
         title: mutedLine(author.screenName),
         durationMs: UNDO_WINDOW_MS,
@@ -616,7 +650,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
             label: UNDO,
             kbd: "Z",
             run: () => {
-              undo.trigger();
+              armed?.run();
             },
           },
         ],

@@ -1,6 +1,6 @@
 // Shared test setup. Provides a minimal in-memory chrome.storage mock so units that
 // touch chrome.storage.local can run under happy-dom without the extension runtime.
-import { beforeEach, vi } from "vitest";
+import { beforeEach, vi } from "bun:test";
 
 type Store = Record<string, unknown>;
 

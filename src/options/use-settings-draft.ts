@@ -60,6 +60,9 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
   const pendingWrites = useRef<PendingWrite[]>([]);
   const pendingClear = useRef<PendingClear | null>(null);
   const authority = useRef<LassoSettings | null>(null);
+  // A superseded write that failed is lost: the later write persists from
+  // authority without it. The later acknowledgement must still report the loss.
+  const lostWrite = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
@@ -70,6 +73,11 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
 
   const present = (snapshot: LassoSettings): void => {
     setCurrent(snapshot);
+  };
+  const acknowledge = (write: PendingWrite): void => {
+    const latestWrite = !pendingWrites.current.some((other) => other.id > write.id);
+    setSaveError(lostWrite.current);
+    if (latestWrite) lostWrite.current = false;
   };
   const saved = (write: PendingWrite): void => {
     if (write.saved || write.id !== writeSequence.current) return;
@@ -91,6 +99,7 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
     externalEpoch.current = 0;
     writeSequence.current = 0;
     acceptedWrite.current = 0;
+    lostWrite.current = false;
     setCurrent(null);
     setLatest(null);
     setLoadError(false);
@@ -133,7 +142,7 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
           // must leave an in-progress invalid URL alone.
           if (pending === fallbackPending) setLatest(snapshot);
           if (!pendingWrites.current.some((write) => write.id > pending.id)) present(snapshot);
-          setSaveError(false);
+          acknowledge(pending);
           saved(pending);
         }
         return;
@@ -208,7 +217,7 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
         acceptedWrite.current = request.id;
         authority.current = snapshot;
         if (!pendingWrites.current.some((write) => write.id > request.id)) present(snapshot);
-        setSaveError(false);
+        acknowledge(request);
         saved(request);
       };
       const reject = () => {
@@ -216,10 +225,14 @@ export function useSettingsDraft(settings: SettingsStore): SettingsDraft {
         if (
           !mounted.current ||
           generation.current !== activeGeneration ||
-          externalEpoch.current !== request.externalEpoch ||
-          request.id !== writeSequence.current
+          externalEpoch.current !== request.externalEpoch
         )
           return;
+        if (request.id !== writeSequence.current) {
+          lostWrite.current = true;
+          return;
+        }
+        lostWrite.current = false;
         if (authority.current) present({ ...authority.current });
         setSaveError(true);
       };

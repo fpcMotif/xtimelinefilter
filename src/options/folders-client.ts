@@ -36,6 +36,7 @@ export interface FoldersClient {
    * nothing else may call this per row.
    */
   countFolderForDelete(folderId: string): Promise<FolderCounts>;
+  countFolders(): Promise<Record<string, number>>;
   /** The deduped, global summary: live Folder count and distinct Saved-Post total. */
   counts(): Promise<CollectionCounts>;
   /** One bounded page of a Folder's Saved Posts. `cursor` null for the first page. */
@@ -95,6 +96,9 @@ function createInertFoldersClient(): FoldersClient {
     },
     async countFolderForDelete() {
       return { count: 0, shared: 0 };
+    },
+    async countFolders() {
+      return {};
     },
     async counts() {
       return { folders: 0, savedPosts: 0 };
@@ -177,6 +181,14 @@ function createWorkerFoldersClient(): FoldersClient {
         folderId,
       })) as FolderCounts;
       return { count: response.count, shared: response.shared };
+    },
+
+    async countFolders() {
+      const response = (await requestCollections({
+        type: TYPE,
+        operation: "count-folders",
+      })) as { folderCounts: Record<string, number> };
+      return response.folderCounts;
     },
 
     async counts() {

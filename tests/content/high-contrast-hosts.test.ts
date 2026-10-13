@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createHighContrastHosts } from "@/content/high-contrast-hosts";
 import { DEFAULT_SETTINGS, type LassoSettings, type SettingsStore } from "@/core/settings";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { canHandleMessage } from "@/background/message-policy";
 import type { SenderCapability } from "@/background/message-sender";

@@ -34,6 +34,12 @@ const styles = stylex.create({
     paddingTop: "0.625rem",
     paddingBottom: "0.625rem",
     fontSize: tokens.textSm,
+    cursor: "pointer",
+    transitionProperty: "border-color",
+    transitionDuration: "150ms",
+    ":hover": {
+      borderColor: tokens.faint,
+    },
   },
   hotkeyWrap: {
     marginTop: "0.25rem",
@@ -117,14 +123,14 @@ export function SurfaceOptions({
   return (
     <div {...stylex.props(styles.colGap2_5)}>
       {SURFACES.map((surface) => (
-        <div key={surface} {...stylex.props(styles.surfaceCard)}>
+        <label key={surface} {...stylex.props(styles.surfaceCard)}>
           {SURFACE_COPY[surface]}
           <Switch
             label={SURFACE_COPY[surface]}
             checked={settings.surfaces[surface]}
             onChange={(on) => onPatch({ surfaces: { [surface]: on } })}
           />
-        </div>
+        </label>
       ))}
       <div {...stylex.props(styles.hotkeyWrap)}>
         <span {...stylex.props(styles.hotkeyLabel)}>Palette hotkey</span>

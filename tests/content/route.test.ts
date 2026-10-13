@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
-import { isInScope, onRouteChange, resolveScope } from "@/content/route";
+import { isInScope, onPathChange, onRouteChange, resolveScope } from "@/content/route";
 
 /**
  * The Filter's scope identity (spec #31): which timeline a path is, not merely
@@ -215,5 +215,29 @@ describe("onRouteChange", () => {
 
     offA();
     offB();
+  });
+});
+
+describe("onPathChange", () => {
+  it("fires only when location.pathname changes, and stops after unsubscribe", () => {
+    const original = location.pathname + location.search;
+    const cb = vi.fn();
+    const off = onPathChange(cb);
+    try {
+      history.replaceState({}, "", `${location.pathname}?x=1`);
+      expect(cb).toHaveBeenCalledTimes(0);
+
+      history.pushState({ a: 1 }, "", location.pathname);
+      expect(cb).toHaveBeenCalledTimes(0);
+
+      history.pushState({}, "", "/plan-003-other");
+      expect(cb).toHaveBeenCalledTimes(1);
+
+      off();
+      history.pushState({}, "", "/plan-003-third");
+      expect(cb).toHaveBeenCalledTimes(1);
+    } finally {
+      history.replaceState({}, "", original);
+    }
   });
 });

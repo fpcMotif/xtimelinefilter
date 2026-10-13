@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { installSelectTap } from "@/content/select-tap";
 import { SYNTHETIC_EVENT_FLAG } from "@/content/selectors";

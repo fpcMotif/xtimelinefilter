@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { feedbackFor } from "@/core/assign-feedback";
 import { UNDO_WINDOW_MS } from "@/core/undo";

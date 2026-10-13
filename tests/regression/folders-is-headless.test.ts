@@ -1,7 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-
-import { describe, expect, it } from "vitest";
 
 /**
  * Structural guard: `folders` is the storage brain and nothing else. It

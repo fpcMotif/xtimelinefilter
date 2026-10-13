@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { readSavedSummary } from "@/core/collections-summary";
 import * as collectionsProtocol from "@/core/protocol/collections";

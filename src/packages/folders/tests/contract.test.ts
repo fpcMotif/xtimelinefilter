@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "bun:test";
 
 import { FOLDER_ID_RE } from "../ids";
 import type { CollectionStore, Folder, SavedPost } from "../types";

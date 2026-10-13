@@ -1,7 +1,8 @@
-import { fireEvent, render } from "@testing-library/preact";
+import { describe, expect, it, vi } from "bun:test";
+
+import { act, fireEvent, render } from "@testing-library/preact";
 import { render as renderPreact } from "preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
 import { FunnelPill } from "@/ui/funnel-pill";
@@ -485,11 +486,13 @@ describe("FunnelPill", () => {
     expect(onPositionChange).not.toHaveBeenCalled();
   });
 
-  it("cleans document drag listeners on unmount", () => {
+  it("cleans document drag listeners on unmount", async () => {
     const onPositionChange = vi.fn();
     const { r, pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
     fireEvent.pointerDown(pill, { clientX: 100, clientY: 100, pointerId: 1 });
-    r.unmount();
+    await act(() => {
+      r.unmount();
+    });
     fireEvent.pointerMove(document, { clientX: 160, clientY: 140, pointerId: 1 });
     fireEvent.pointerUp(document, { clientX: 160, clientY: 140, pointerId: 1 });
 

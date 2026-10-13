@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { COLLAPSE_CSS, installFilterFeature } from "@/content/filter-feature";
 import { createHighContrastHosts } from "@/content/high-contrast-hosts";

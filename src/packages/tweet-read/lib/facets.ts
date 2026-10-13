@@ -86,7 +86,9 @@ export function facets(article: Element): Facets {
   const hasPhoto = has(FacetSelectors.PHOTO);
   const hasVideo = has(FacetSelectors.VIDEO);
   const hasQuote = has(FacetSelectors.QUOTE);
-  const linkHosts = safe(() => collectLinkHosts(article), []);
+  let linkHostsMemo: string[] | undefined;
+  const readLinkHosts = (): string[] =>
+    (linkHostsMemo ??= safe(() => collectLinkHosts(article), []));
   const hasCard = has(FacetSelectors.CARD);
 
   return {
@@ -94,8 +96,12 @@ export function facets(article: Element): Facets {
     hasPhoto,
     hasVideo,
     hasQuote,
-    hasLink: hasCard || linkHosts.length > 0,
-    linkHosts,
+    get hasLink() {
+      return hasCard || readLinkHosts().length > 0;
+    },
+    get linkHosts() {
+      return readLinkHosts();
+    },
     role: has(Selectors.SOCIAL_CONTEXT) ? "repost" : null,
     lang: safe(() => tweetText?.getAttribute("lang") || null, null),
     liked: scopedHas(FacetSelectors.LIKED),

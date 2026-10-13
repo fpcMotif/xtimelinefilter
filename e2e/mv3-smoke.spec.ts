@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect, test, type BrowserContext, type CDPSession } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext, type CDPSession } from "flashwright/test";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXTENSION = resolve(ROOT, "dist");

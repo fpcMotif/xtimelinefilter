@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { createFoldersClient } from "@/options/folders-client";
 import type { CollectionReplicaStatus } from "@/packages/folders/replica";
@@ -135,6 +135,13 @@ describe("the Options workshop's door to Folders", () => {
     expect(w.operations()).toEqual(["counts"]);
   });
 
+  it("reads every Folder's count in one request, with no fence", async () => {
+    const w = worker({ ok: true, folderCounts: { [FOLDER]: 3 } });
+    expect(await createFoldersClient().countFolders()).toEqual({ [FOLDER]: 3 });
+    expect(w.operations()).toEqual(["count-folders"]);
+    expect(w.sent[0]).toEqual({ type: "lasso:collections", operation: "count-folders" });
+  });
+
   it("reads one bounded Folder page with no fence and no Owner field", async () => {
     const page = {
       posts: [
@@ -223,6 +230,7 @@ describe("the Options workshop's door to Folders", () => {
       { ok: true },
       { ok: true, count: 3 },
       { ok: true, count: 3, shared: 1 },
+      { ok: true, folderCounts: { [FOLDER]: 3 } },
       { ok: true, counts: { folders: 1, savedPosts: 0 } },
       { ok: true, page: { posts: [], nextCursor: null } },
       { ok: true, replicaStatus: CURRENT_REPLICA_STATUS },
@@ -236,6 +244,7 @@ describe("the Options workshop's door to Folders", () => {
     await client.deleteFolder(FOLDER, "keep-posts");
     await client.countFolder(FOLDER);
     await client.countFolderForDelete(FOLDER);
+    await client.countFolders();
     await client.counts();
     await client.readFolderPage(FOLDER, 25, null);
     await client.syncNow();
@@ -264,6 +273,7 @@ describe("the Options workshop's door to Folders", () => {
     await expect(client.deleteFolder(FOLDER, "keep-posts")).resolves.toBeUndefined();
     expect(await client.countFolder(FOLDER)).toBe(0);
     expect(await client.countFolderForDelete(FOLDER)).toEqual({ count: 0, shared: 0 });
+    expect(await client.countFolders()).toEqual({});
     expect(await client.counts()).toEqual({ folders: 0, savedPosts: 0 });
     expect(await client.readFolderPage(FOLDER, 25, null)).toEqual({ posts: [], nextCursor: null });
     expect(await client.syncNow()).toEqual(LOCAL_ONLY_REPLICA_STATUS);

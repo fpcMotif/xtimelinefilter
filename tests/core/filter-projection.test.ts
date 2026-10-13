@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { activeCriteriaCount, buildPaletteItems } from "@/core/filter-projection";
 import { createFilterStore } from "@/core/filter-store";

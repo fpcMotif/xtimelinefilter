@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import type { TweetAuthor } from "@/core/selection-store";
 import { DomXListApi } from "@/packages/x-client/dom-api";
@@ -108,7 +108,7 @@ const backends = [
 
 describe.each(backends)("XListApi contract: $label", ({ evidence, fresh, member, removable }) => {
   it("declares the strength of its mutation receipt", () => {
-    expect(fresh().evidence).toBe(evidence);
+    expect(fresh().evidence).toBe<unknown>(evidence);
   });
   it("addMember resolves for a non-member", async () => {
     await expect(fresh().addMember(LIST, AUTHOR)).resolves.toBeUndefined();

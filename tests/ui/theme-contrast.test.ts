@@ -1,7 +1,6 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-
-import { describe, expect, it } from "vitest";
 
 /**
  * The published theme contract: `--faint` is the dimmest text color Lasso ships,

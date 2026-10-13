@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createCoach } from "@/core/coach";
 import { createFilterStore } from "@/core/filter-store";
@@ -14,6 +15,7 @@ import type { FoldersClient } from "@/options/folders-client";
 import {
   ACTIVATION_COPY,
   BACKEND_COPY,
+  chordLabel,
   CLEAR_CONFIRMATION,
   CONVEX_TEST_ERROR,
   CONVEX_URL_ERROR,
@@ -60,6 +62,9 @@ function fakeFoldersClient(folders: Folder[] = []): FoldersClient {
     },
     async countFolderForDelete() {
       return { count: 0, shared: 0 };
+    },
+    async countFolders() {
+      return {};
     },
     async counts() {
       return { folders: folders.length, savedPosts: 0 };
@@ -166,8 +171,11 @@ describe("OptionsApp — story beat 9", () => {
     expect(r.getByText("Sync across Chrome installations")).toBeTruthy();
     expect(
       r.getByText(
-        "Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Anyone with that pair can access the same personal collection; leave either blank for local-only Folders.",
+        "Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Leave either blank for local-only Folders.",
       ),
+    ).toBeTruthy();
+    expect(
+      r.getByText("Anyone with this URL and key can access the same personal collection."),
     ).toBeTruthy();
   });
 
@@ -191,14 +199,17 @@ describe("OptionsApp — story beat 9", () => {
     );
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
-    fireEvent.change(r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement, {
-      target: { checked: true },
-    });
+    fireEvent.change(
+      r.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement,
+      {
+        target: { checked: true },
+      },
+    );
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
     expect(
-      (r.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement).checked,
+      (r.getByRole("radio", { name: BACKEND_COPY.rest.title }) as HTMLInputElement).checked,
     ).toBe(true);
 
     fireEvent.change(r.getByLabelText("Convex deployment URL"), {
@@ -320,13 +331,16 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
     fireEvent.click(r.getByLabelText("Higher-contrast buttons")); // W1
-    fireEvent.change(r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement, {
-      target: { checked: true },
-    }); // W2
+    fireEvent.change(
+      r.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement,
+      {
+        target: { checked: true },
+      },
+    ); // W2
     const w1 = { ...DEFAULT_SETTINGS, highContrast: true };
     for (const subscribe of subscribers) subscribe(w1); // settings' pre-promise local notify
     expect(
-      (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+      (r.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement).checked,
     ).toBe(true);
     first.resolve(w1);
     await act(async () => {
@@ -339,7 +353,7 @@ describe("OptionsApp — story beat 9", () => {
     );
     expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
     expect(
-      (r.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement).checked,
+      (r.getByRole("radio", { name: BACKEND_COPY.rest.title }) as HTMLInputElement).checked,
     ).toBe(true);
   });
 
@@ -393,7 +407,7 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
     fireEvent.click(r.getByLabelText("Higher-contrast buttons")); // P1
-    fireEvent.change(r.getByText(BACKEND_COPY.dom).querySelector("input") as HTMLInputElement, {
+    fireEvent.change(r.getByRole("radio", { name: BACKEND_COPY.dom.title }) as HTMLInputElement, {
       target: { checked: true },
     }); // queued P2
     const q = { ...DEFAULT_SETTINGS, backend: "graphql" as const };
@@ -405,7 +419,7 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => {
       expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
       expect(
-        (r.getByText(BACKEND_COPY.dom).querySelector("input") as HTMLInputElement).checked,
+        (r.getByRole("radio", { name: BACKEND_COPY.dom.title }) as HTMLInputElement).checked,
       ).toBe(true);
     });
     expect(r.queryByRole("alert")).toBeNull();
@@ -413,8 +427,22 @@ describe("OptionsApp — story beat 9", () => {
 
   it("ships the backend disclosure verbatim, REST checked by default", async () => {
     const s = await setup();
-    for (const copy of Object.values(BACKEND_COPY)) expect(s.getByText(copy)).toBeTruthy();
-    const restRadio = s.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement;
+    expect(s.getByText("X's web REST endpoints")).toBeTruthy();
+    expect(s.getByText("Fast. The same calls X's site makes, not the developer API.")).toBeTruthy();
+    expect(
+      s.getByText(
+        "Fastest. Uses private endpoints and reads operation IDs from X's page bundles. May break or conflict with X policy. Opt in deliberately.",
+      ),
+    ).toBeTruthy();
+    expect(
+      s.getByText(
+        "Slow. Requires a currently visible post and uses only what you could click yourself.",
+      ),
+    ).toBeTruthy();
+    const restRadio = s.getByRole("radio", { name: BACKEND_COPY.rest.title }) as HTMLInputElement;
+    expect(restRadio.getAttribute("aria-describedby")).toBe(
+      s.getByText(BACKEND_COPY.rest.detail).id,
+    );
     expect(restRadio.checked).toBe(true);
   });
 
@@ -642,7 +670,7 @@ describe("OptionsApp — story beat 9", () => {
 
   it("switching the connection backend persists", async () => {
     const s = await setup();
-    const graphql = s.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement;
+    const graphql = s.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement;
     fireEvent.change(graphql, { target: { checked: true } });
     await waitFor(async () => expect((await s.settings.get()).backend).toBe("graphql"));
   });
@@ -891,7 +919,9 @@ describe("OptionsApp — rail scroll-spy + destructive confirm", () => {
         expect(active?.textContent).toContain("Sync");
       });
 
-      s.unmount();
+      await act(() => {
+        s.unmount();
+      });
       expect(disconnect).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -1345,7 +1375,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
 
     await waitFor(() =>
       expect(
-        (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+        (r.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     // The stale echo never re-seized authority, so its highContrast is not shown.
@@ -1419,7 +1449,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
 
     await waitFor(() =>
       expect(
-        (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+        (r.getByRole("radio", { name: BACKEND_COPY.graphql.title }) as HTMLInputElement).checked,
       ).toBe(true),
     );
     expect(
@@ -1647,5 +1677,28 @@ describe("OptionsApp — Privacy names everything Clear destroys (ticket #72)", 
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
     fireEvent.click(r.getByText("Clear Lasso data"));
     expect(await r.findByText(CLEAR_CONFIRMATION)).toBeTruthy();
+  });
+});
+
+describe("OptionsApp — second-pass affordances", () => {
+  it("confirms a saved setting outside the Sync section", async () => {
+    const s = await setup();
+    expect(s.queryByText("Saved")).toBeNull();
+    fireEvent.click(s.getByLabelText("Higher-contrast buttons"));
+    await waitFor(() => expect(s.getByRole("status").textContent).toBe("Saved"));
+    expect((await s.settings.get()).highContrast).toBe(true);
+  });
+
+  it("toggles a switch from its visible row label", async () => {
+    const s = await setup();
+    const row = s.getByLabelText("Only my languages").closest("label") as HTMLLabelElement;
+    expect(row.textContent).toContain("Only my languages");
+    fireEvent.click(row);
+    expect(s.filter.state.value.onlyMyLanguages).toBe(true);
+  });
+
+  it("writes chords the way each platform prints them", () => {
+    expect(chordLabel("Alt+Shift+b", "other")).toBe("Alt+Shift+B");
+    expect(chordLabel("Alt+Shift+b", "mac")).toBe("⌥⇧B");
   });
 });

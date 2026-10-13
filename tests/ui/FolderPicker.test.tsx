@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFolderPickerController, type FolderSource } from "@/core/folder-picker-controller";
 import type { Folder, PostCapture } from "@/packages/folders/types";
@@ -107,9 +108,13 @@ describe("FolderPicker", () => {
     const screen = await setup();
     const input = screen.input();
     fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[1]?.id,
+    );
     fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[0]?.id,
+    );
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.onEffect).toHaveBeenCalledWith(expect.objectContaining({ folderId: "fld_a" }));
   });

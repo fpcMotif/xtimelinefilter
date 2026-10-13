@@ -1,6 +1,7 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render, waitFor } from "@testing-library/preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
 
 import type { TweetAuthor } from "@/core/selection-store";
 import { createToastStore } from "@/core/toast-store";

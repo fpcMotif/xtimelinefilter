@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+import { FacetSelectors } from "@/content/selectors";
 
 import { facets } from "../index";
 
@@ -185,6 +187,50 @@ describe("facets", () => {
         ),
       );
       expect(f.liked).toBe(false);
+    });
+  });
+
+  describe("lazy link facets", () => {
+    it("does not read link hosts when neither linkHosts nor hasLink is accessed", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      const spy = vi.spyOn(el, "querySelectorAll");
+      const f = facets(el);
+      expect(f.hasPhoto).toBe(false);
+      expect(spy).not.toHaveBeenCalledWith(FacetSelectors.OUTBOUND_LINK);
+    });
+
+    it("reads link hosts at most once across repeated linkHosts and hasLink reads", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      const spy = vi.spyOn(el, "querySelectorAll");
+      const f = facets(el);
+      const first = f.linkHosts;
+      const second = f.linkHosts;
+      expect(f.hasLink).toBe(true);
+      expect(first).toBe(second);
+      expect(spy.mock.calls.filter(([sel]) => sel === FacetSelectors.OUTBOUND_LINK)).toHaveLength(
+        1,
+      );
+    });
+
+    it("spreads to the same plain object shape as before", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      expect({ ...facets(el) }).toEqual({
+        hasText: true,
+        hasPhoto: false,
+        hasVideo: false,
+        hasQuote: false,
+        hasLink: true,
+        linkHosts: ["arxiv.org"],
+        role: null,
+        lang: "en",
+        liked: false,
+      });
     });
   });
 });

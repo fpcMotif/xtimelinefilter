@@ -6,6 +6,7 @@ import type { RunningAssign } from "@/content/app-state";
 import type { TweetAuthor } from "@/core/selection-store";
 import { formatCount, peopleSelected, progressLine, SELECT_MODE_BAR, STOP } from "@/core/strings";
 import { UI_LAYER } from "@/ui/layers";
+import { motion } from "@/ui/motion.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 import { focusWithoutScroll } from "@/ui/use-focus-trap";
 
@@ -50,6 +51,11 @@ const styles = stylex.create({
     paddingTop: "0.5rem",
     paddingBottom: "0.5rem",
     boxSizing: "border-box",
+  },
+  barEnter: {
+    animationName: motion.rise,
+    animationDuration: "200ms",
+    animationTimingFunction: tokens.easeOut,
   },
   spinner: {
     borderColor: tokens.border,
@@ -190,6 +196,9 @@ const styles = stylex.create({
     paddingBottom: "0.25rem",
     fontSize: tokens.textXs,
     boxSizing: "border-box",
+    animationName: motion.fade,
+    animationDuration: "120ms",
+    animationTimingFunction: tokens.easeOut,
   },
   assignButton: {
     backgroundColor: {
@@ -278,6 +287,10 @@ const styles = stylex.create({
     borderRadius: tokens.radiusXl,
     padding: "0.25rem",
     boxSizing: "border-box",
+    transformOrigin: "bottom left",
+    animationName: motion.pop,
+    animationDuration: "160ms",
+    animationTimingFunction: tokens.easeOut,
   },
   reviewRow: {
     display: "flex",
@@ -311,11 +324,17 @@ const styles = stylex.create({
     border: "none",
     background: "none",
     cursor: "pointer",
+    transitionProperty: "transform, color",
+    transitionDuration: "150ms",
+    transitionTimingFunction: tokens.easeOut,
     ":hover": {
       color: tokens.foreground,
     },
     ":focus-visible": {
       boxShadow: `0 0 0 2px oklch(from ${tokens.ring} l c h / 0.55)`,
+    },
+    ":active": {
+      transform: "scale(0.96)",
     },
   },
   avatarImg: {
@@ -359,23 +378,41 @@ export function ActionBar(props: ActionBarProps) {
     previousAuthorCount.current = props.authors.length;
   }, [props.authors.length]);
 
-  if (props.running) return <ProgressBar running={props.running} onStop={props.onStop} />;
+  const barVisible = props.running !== null || props.authors.length > 0 || props.selectMode;
+  const barWasVisible = useRef(false);
+  const enter = barVisible && !barWasVisible.current;
+  useEffect(() => {
+    barWasVisible.current = barVisible;
+  }, [barVisible]);
+
+  if (props.running) {
+    return <ProgressBar running={props.running} onStop={props.onStop} enter={enter} />;
+  }
   if (props.authors.length === 0) {
     return props.selectMode ? (
-      <SelectModeBar onDone={props.onDone} focusOnMount={focusDone} />
+      <SelectModeBar onDone={props.onDone} focusOnMount={focusDone} enter={enter} />
     ) : null;
   }
-  return <SelectionBar {...props} />;
+  return <SelectionBar {...props} enter={enter} />;
 }
 
-function ProgressBar({ running, onStop }: { running: RunningAssign; onStop(): void }) {
+function ProgressBar({
+  running,
+  onStop,
+  enter,
+}: {
+  running: RunningAssign;
+  onStop(): void;
+  enter: boolean;
+}) {
   const stopRef = useRef<HTMLButtonElement>(null);
   useEffect(() => focusWithoutScroll(stopRef.current), []);
+  const [enterOnMount] = useState(enter);
 
   return (
     <section
       aria-label="Lasso progress"
-      {...stylex.props(styles.bar)}
+      {...stylex.props(styles.bar, enterOnMount && styles.barEnter)}
       style={{ zIndex: UI_LAYER.app }}
     >
       <span aria-hidden="true" {...stylex.props(styles.spinner)} />
@@ -394,16 +431,25 @@ function ProgressBar({ running, onStop }: { running: RunningAssign; onStop(): vo
   );
 }
 
-function SelectModeBar({ onDone, focusOnMount }: { onDone(): void; focusOnMount: boolean }) {
+function SelectModeBar({
+  onDone,
+  focusOnMount,
+  enter,
+}: {
+  onDone(): void;
+  focusOnMount: boolean;
+  enter: boolean;
+}) {
   const doneRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (focusOnMount) focusWithoutScroll(doneRef.current);
   }, [focusOnMount]);
+  const [enterOnMount] = useState(enter);
 
   return (
     <section
       aria-label="Lasso select mode"
-      {...stylex.props(styles.bar)}
+      {...stylex.props(styles.bar, enterOnMount && styles.barEnter)}
       style={{ zIndex: UI_LAYER.app }}
     >
       <CrosshairGlyph />
@@ -415,7 +461,8 @@ function SelectModeBar({ onDone, focusOnMount }: { onDone(): void; focusOnMount:
   );
 }
 
-function SelectionBar(props: ActionBarProps) {
+function SelectionBar(props: ActionBarProps & { enter: boolean }) {
+  const [enterOnMount] = useState(props.enter);
   const [tooltip, setTooltip] = useState<string | null>(null);
   const hoverGeneration = useRef(0);
   const reviewTriggerRef = useRef<HTMLButtonElement>(null);
@@ -485,7 +532,7 @@ function SelectionBar(props: ActionBarProps) {
   return (
     <section
       aria-label="Lasso selection"
-      {...stylex.props(styles.bar)}
+      {...stylex.props(styles.bar, enterOnMount && styles.barEnter)}
       style={{ zIndex: UI_LAYER.app }}
     >
       {props.reviewOpen && (
@@ -562,7 +609,7 @@ function ReviewPopover({
 }: {
   authors: TweetAuthor[];
   onRemove(screenName: string, index: number): void;
-  dialogRef: RefObject<HTMLDivElement>;
+  dialogRef: RefObject<HTMLDivElement | null>;
 }) {
   return (
     <div

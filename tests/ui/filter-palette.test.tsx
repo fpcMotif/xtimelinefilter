@@ -1,6 +1,7 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render, waitFor } from "@testing-library/preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore, type FilterStore } from "@/core/filter-store";
 import { FilterPalette } from "@/ui/filter-palette";
@@ -49,10 +50,10 @@ describe("FilterPalette", () => {
     const listbox = r.getByRole("listbox");
     expect(input().getAttribute("aria-controls")).toBe(listbox.id);
     expect(input().getAttribute("aria-expanded")).toBe("true");
-    expect(input().getAttribute("aria-activedescendant")).toBe(options()[0]?.id);
+    expect(input().getAttribute("aria-activedescendant")).toBe<unknown>(options()[0]?.id);
 
     fireEvent.keyDown(input(), { key: "ArrowDown" });
-    expect(input().getAttribute("aria-activedescendant")).toBe(options()[1]?.id);
+    expect(input().getAttribute("aria-activedescendant")).toBe<unknown>(options()[1]?.id);
   });
 
   it('typing "vid" offers "Only · video" and selecting it sets kind:video to only', () => {

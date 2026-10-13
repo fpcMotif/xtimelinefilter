@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { GraphqlXListApi } from "@/packages/x-client/graphql-api";
 import type { GraphqlOperationCatalog } from "@/packages/x-client/graphql-contract";
@@ -70,7 +70,10 @@ describe("GraphqlXListApi", () => {
     const fetch = vi.fn();
     await expect(
       api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "unknown", message: /invalid graphql query id/i });
+    ).rejects.toMatchObject({
+      kind: "unknown",
+      message: expect.stringMatching(/invalid graphql query id/i),
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -115,7 +118,10 @@ describe("GraphqlXListApi", () => {
     const fetch = vi.fn(async () => response({}, 404));
     await expect(
       api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "unknown", message: /catalog is stale/ });
+    ).rejects.toMatchObject({
+      kind: "unknown",
+      message: expect.stringMatching(/catalog is stale/),
+    });
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -125,7 +131,10 @@ describe("GraphqlXListApi", () => {
 
     await expect(
       api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "unknown", message: /after one compatible refresh/i });
+    ).rejects.toMatchObject({
+      kind: "unknown",
+      message: expect.stringMatching(/after one compatible refresh/i),
+    });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

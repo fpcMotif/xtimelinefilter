@@ -1,6 +1,7 @@
 import { effect } from "@preact/signals-core";
 
 import { FilterAttributes } from "@/content/filter-attributes";
+import { outermostTweet } from "@/content/outermost-tweet";
 import { FacetSelectors, Selectors } from "@/content/selectors";
 import { activeCriteriaCount } from "@/core/filter-projection";
 import type { FilterStore } from "@/core/filter-store";
@@ -111,8 +112,10 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
     cell.prepend(stub);
   }
 
-  function classify(article: Element): void {
+  function classify(reported: Element): void {
     try {
+      // A quoted post nests a second tweet article. The host owns the cell's verdict.
+      const article = outermostTweet(reported) ?? reported;
       const cell = article.closest(Selectors.CELL);
       if (!cell) return;
       if (!inScope() || !store.state.value.enabled || store.revealed.value) {
@@ -143,7 +146,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
       } else restore(cell);
     } catch {
       // fail-open: never hide a post we couldn't process
-      const cell = article.closest?.(Selectors.CELL);
+      const cell = reported.closest?.(Selectors.CELL);
       if (cell) restore(cell);
     }
   }

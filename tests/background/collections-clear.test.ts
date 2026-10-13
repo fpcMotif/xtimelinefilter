@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import {
@@ -49,7 +50,7 @@ describe("declared names this ticket registers", () => {
     // An exhaustive comparison, not spot checks: a key added to STORAGE_KEYS
     // later fails here until it is named, so nothing can be registered without
     // somebody deciding whether Clear should sweep it.
-    expect(Object.entries(STORAGE_KEYS).toSorted()).toEqual(
+    expect(Object.entries(STORAGE_KEYS).toSorted()).toEqual<unknown>(
       [
         ["lists", "lasso:lists"],
         ["listUsage", "lasso:list-usage"],

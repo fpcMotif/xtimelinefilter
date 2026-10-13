@@ -1,0 +1,49 @@
+diff --git a/test.d.ts b/test.d.ts
+index 9192cab69b3ee3bdb1d826c9110baaaf0fba9e00..def0864d305492f4d8ecc464bb76c1fefb120cd8 100644
+--- a/test.d.ts
++++ b/test.d.ts
+@@ -181,7 +181,7 @@ declare module "bun:test" {
+     /**
+      * Mock a module
+      */
+-    mock: typeof mock.module;
++    mock(id: string, factoryOrOptions?: (() => any) | { spy?: boolean }): void | Promise<void>;
+     /**
+      * Restore all mocks to their original implementation
+      */
+@@ -200,6 +200,27 @@ declare module "bun:test" {
+     getTimerCount: typeof jest.getTimerCount;
+     clearAllTimers: typeof jest.clearAllTimers;
+     isFakeTimers: typeof jest.isFakeTimers;
++    advanceTimersByTimeAsync(ms: number): Promise<typeof vi>;
++    setSystemTime(now?: number | string | Date): typeof vi;
++    waitFor<T>(
++      callback: () => T | Promise<T>,
++      options?: number | { timeout?: number; interval?: number },
++    ): Promise<T>;
++    waitUntil<T>(
++      callback: () => T | Promise<T>,
++      options?: number | { timeout?: number; interval?: number },
++    ): Promise<T>;
++    stubGlobal(name: string | symbol | number, value: unknown): typeof vi;
++    unstubAllGlobals(): typeof vi;
++    stubEnv(name: string, value: string | undefined): typeof vi;
++    unstubAllEnvs(): typeof vi;
++    resetModules(): typeof vi;
++    hoisted<T>(factory: () => T): T;
++    importActual<T = Record<string, unknown>>(path: string): Promise<T>;
++    importMock<T = Record<string, unknown>>(path: string): Promise<T>;
++    doMock(path: string, factory?: (importOriginal: <T = unknown>() => Promise<T>) => unknown): void;
++    doUnmock(path: string): void;
++    mocked<T>(item: T, deep?: boolean): T extends (...args: any[]) => any ? Mock<T> : T;
+   };
+ 
+   interface FunctionLike {
+@@ -1879,6 +1900,7 @@ declare module "bun:test" {
+      * Ensures that a mock function is called exactly once.
+      */
+     toHaveBeenCalledOnce(): void;
++    toHaveBeenCalledExactlyOnceWith(...expected: unknown[]): void;
+ 
+     /**
+      * Ensures that a mock function is called an exact number of times.
