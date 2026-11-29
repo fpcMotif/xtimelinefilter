@@ -71,7 +71,18 @@ export const DEFAULT_SETTINGS: LassoSettings = {
   paletteHotkey: "mod+shift+f",
 };
 
+export const CLEARABLE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "defaultList",
+  "defaultListId",
+  "defaultFolderId",
+  "convexUrl",
+  "convexDeviceKey",
+]);
+
 type RecordValue = Record<string, unknown>;
+
+const definedOnly = (record: RecordValue): RecordValue =>
+  Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 const isRecord = (value: unknown): value is RecordValue =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -207,12 +218,17 @@ export function normalizeSettings(raw: unknown): LassoSettings {
 export function mergeSettings(base: LassoSettings, patch: SettingsPatch): LassoSettings {
   const value = patch as RecordValue;
   const { mirrorConfigId: _ignored, surfaces, pillPosition, ...rest } = value;
+  const changes = Object.fromEntries(
+    Object.entries(rest).filter(
+      ([key, next]) => next !== undefined || CLEARABLE_SETTINGS_KEYS.has(key),
+    ),
+  );
   return {
     ...base,
-    ...rest,
-    surfaces: isRecord(surfaces) ? { ...base.surfaces, ...surfaces } : base.surfaces,
+    ...changes,
+    surfaces: isRecord(surfaces) ? { ...base.surfaces, ...definedOnly(surfaces) } : base.surfaces,
     pillPosition: isRecord(pillPosition)
-      ? { ...base.pillPosition, ...pillPosition }
+      ? { ...base.pillPosition, ...definedOnly(pillPosition) }
       : base.pillPosition,
   } as LassoSettings;
 }

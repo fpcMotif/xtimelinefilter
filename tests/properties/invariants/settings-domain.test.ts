@@ -49,7 +49,20 @@ const patchArb: fc.Arbitrary<SettingsPatch> = fc.record(
       nil: undefined,
     }),
     convexDeviceKey: fc.option(fc.constantFrom("k1", "k3"), { nil: undefined }),
-    surfaces: fc.record({ pill: fc.boolean() }, { requiredKeys: [] }),
+    surfaces: fc.record(
+      {
+        pill: fc.option(fc.boolean(), { nil: undefined }),
+        palette: fc.option(fc.boolean(), { nil: undefined }),
+      },
+      { requiredKeys: [] },
+    ),
+    pillPosition: fc.record(
+      {
+        x: fc.option(fc.integer({ min: 0, max: 900 }), { nil: undefined }),
+        y: fc.option(fc.integer({ min: 0, max: 900 }), { nil: undefined }),
+      },
+      { requiredKeys: [] },
+    ),
     paletteHotkey: fc.option(fc.constantFrom("mod+j"), { nil: undefined }),
   },
   { requiredKeys: [] },
@@ -115,15 +128,9 @@ describe("settings-domain invariants", () => {
     );
   });
 
-  test("a patch sent over the JSON wire has the same effect as the local patch, for defined values", () => {
-    const definedPatch = patchArb.map(
-      (patch) =>
-        Object.fromEntries(
-          Object.entries(patch).filter(([, value]) => value !== undefined),
-        ) as SettingsPatch,
-    );
+  test("a patch sent over the JSON wire has the same effect as the local patch", () => {
     fc.assert(
-      fc.property(rawSettingsArb, definedPatch, (raw, patch) => {
+      fc.property(rawSettingsArb, patchArb, (raw, patch) => {
         const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
         const local = transitionSettings(raw, () => "m", patch).settings;
         expect(sameSettings(transitionSettings(raw, () => "m", wire).settings, local)).toBe(true);
@@ -132,15 +139,23 @@ describe("settings-domain invariants", () => {
     );
   });
 
-  test.failing(
-    "counterexample: {backend: undefined} resets backend locally but is dropped on the wire",
-    () => {
-      const raw = { backend: "dom" };
-      const patch = { backend: undefined } as SettingsPatch;
-      const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
-      expect(transitionSettings(raw, () => "m", patch).settings.backend).toBe(
-        transitionSettings(raw, () => "m", wire).settings.backend,
-      );
-    },
-  );
+  test("undefined leaves a required field unchanged on both paths", () => {
+    const raw = { backend: "dom", surfaces: { pill: false, palette: true } };
+    const patch = { backend: undefined, surfaces: { pill: undefined } } as SettingsPatch;
+    const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
+    for (const sent of [patch, wire]) {
+      const { settings } = transitionSettings(raw, () => "m", sent);
+      expect(settings.backend).toBe("dom");
+      expect(settings.surfaces.pill).toBe(false);
+    }
+  });
+
+  test("undefined clears a clearable field on both paths", () => {
+    const raw = { defaultFolderId: "fld_a" };
+    const patch = { defaultFolderId: undefined } as SettingsPatch;
+    const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
+    for (const sent of [patch, wire]) {
+      expect(transitionSettings(raw, () => "m", sent).settings.defaultFolderId).toBeUndefined();
+    }
+  });
 });

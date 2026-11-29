@@ -1,4 +1,5 @@
 import {
+  CLEARABLE_SETTINGS_KEYS,
   MAX_CONVEX_DEVICE_KEY_LENGTH,
   MAX_CONVEX_URL_LENGTH,
   MAX_MIRROR_CONFIG_ID_LENGTH,
@@ -145,14 +146,7 @@ export function encodeSettingsPatch(patch: SettingsPatch): SettingsWirePatch {
   for (const key of PATCH_KEYS) {
     if (!has(source, key)) continue;
     const value = source[key];
-    wire[key] =
-      key === "defaultList" ||
-      key === "defaultListId" ||
-      key === "defaultFolderId" ||
-      key === "convexUrl" ||
-      key === "convexDeviceKey"
-        ? (value ?? null)
-        : value;
+    wire[key] = CLEARABLE_SETTINGS_KEYS.has(key) ? (value ?? null) : value;
   }
   return wire as SettingsWirePatch;
 }
@@ -162,15 +156,7 @@ export function decodeSettingsPatch(patch: SettingsWirePatch): SettingsPatch {
   const decoded: Record<string, unknown> = {};
   for (const key of PATCH_KEYS) {
     if (!has(wire, key)) continue;
-    decoded[key] =
-      (key === "defaultList" ||
-        key === "defaultListId" ||
-        key === "defaultFolderId" ||
-        key === "convexUrl" ||
-        key === "convexDeviceKey") &&
-      wire[key] === null
-        ? undefined
-        : wire[key];
+    decoded[key] = CLEARABLE_SETTINGS_KEYS.has(key) && wire[key] === null ? undefined : wire[key];
   }
   return decoded as SettingsPatch;
 }

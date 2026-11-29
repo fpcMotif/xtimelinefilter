@@ -42,7 +42,7 @@ const words = (alphabet: string, max: number): string[] => {
   const out = [""];
   let layer = [""];
   for (let n = 1; n <= max; n += 1) {
-    layer = layer.flatMap((word) => [...alphabet].map((ch) => word + ch));
+    layer = layer.flatMap((word) => alphabet.split("").map((ch) => word + ch));
     out.push(...layer);
   }
   return out;

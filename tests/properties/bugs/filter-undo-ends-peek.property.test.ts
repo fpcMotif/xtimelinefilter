@@ -19,7 +19,7 @@ type Step =
 
 interface UndoFace {
   store: FilterStore;
-  restore(state: FilterState): void;
+  restore: (state: FilterState) => void;
 }
 
 const criterionId = fc.constantFrom(...CRITERIA.slice(0, 6).map((criterion) => criterion.id));
