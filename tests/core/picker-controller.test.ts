@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ListCache } from "@/core/list-cache";
+import { present } from "@/core/narrow";
 import { createPickerController } from "@/core/picker-controller";
 import type { MembershipStore, Owner } from "@/packages/membership-store/types";
 import { XApiError, type XList } from "@/packages/x-client/types";
@@ -56,12 +57,14 @@ describe("PickerController cache and errors", () => {
     const authors = [{ screenName: "jane" }];
     const controller = picker(fakeCache({ cached: LISTS }));
     await controller.open(authors);
-    authors[0]!.screenName = "changed";
+    present(authors[0]).screenName = "changed";
 
     expect(controller.view.value.authors).toEqual([{ screenName: "jane" }]);
     expect(Object.isFrozen(controller.view.value.authors[0])).toBe(true);
     expect(() => {
-      (controller.view.value.authors[0] as { screenName: string }).screenName = "tampered";
+      Object.defineProperty(present(controller.view.value.authors[0]), "screenName", {
+        value: "tampered",
+      });
     }).toThrow(TypeError);
     expect(controller.act({ type: "choose", rowKey: "1:100:1" })).toMatchObject({
       type: "chosen",
@@ -261,10 +264,10 @@ describe("PickerController generations", () => {
   it("rejects a row key from an earlier open", async () => {
     const controller = picker(fakeCache({ cached: LISTS }));
     await controller.open([{ screenName: "jane" }]);
-    const staleKey = controller.view.value.flat[0]!.key;
+    const staleKey = present(controller.view.value.flat[0]).key;
 
     await controller.open([{ screenName: "jane" }]);
-    const freshKey = controller.view.value.flat[0]!.key;
+    const freshKey = present(controller.view.value.flat[0]).key;
 
     expect(freshKey).not.toBe(staleKey);
     expect(controller.act({ type: "choose", rowKey: staleKey })).toBeNull();

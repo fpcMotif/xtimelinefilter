@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import { activeCriteriaCount } from "@/core/filter-projection";
 import type { FilterStore } from "@/core/filter-store";
+import { present } from "@/core/narrow";
 import { FilterPanel } from "@/ui/filter-panel";
 import { UI_LAYER } from "@/ui/layers";
 import { tokens } from "@/ui/tokens.stylex";
@@ -200,15 +201,18 @@ export function FunnelPill({
     const onOutside = (e: Event) => {
       // `onOutside` is only registered while the popover is open and rendered, so
       // the ref is always attached here.
-      const root = rootRef.current as HTMLDivElement;
+      const root = present(rootRef.current, "pill root");
       // In production the pill lives in a Shadow DOM; a mousedown crossing the
       // shadow boundary retargets e.target to the shadow host, which is outside
       // `root`. Use the composed path (which still contains `root`) so clicks on
       // chips/checkboxes inside the popover are not treated as outside-clicks.
-      const path = (e as Event).composedPath?.() ?? [];
-      const host = (root.getRootNode() as ShadowRoot)?.host as Node | undefined;
+      const path = e.composedPath?.() ?? [];
+      const rootNode = root.getRootNode();
+      const host = rootNode instanceof ShadowRoot ? rootNode.host : undefined;
       const inside =
-        path.includes(root) || (!!host && path.includes(host)) || root.contains(e.target as Node);
+        path.includes(root) ||
+        (!!host && path.includes(host)) ||
+        (e.target instanceof Node && root.contains(e.target));
       if (path.length > 0 && !inside) onOpenChange(false);
     };
     document.addEventListener("mousedown", onOutside);

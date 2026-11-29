@@ -71,7 +71,18 @@ export const DEFAULT_SETTINGS: LassoSettings = {
   paletteHotkey: "mod+shift+f",
 };
 
+export const CLEARABLE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  "defaultList",
+  "defaultListId",
+  "defaultFolderId",
+  "convexUrl",
+  "convexDeviceKey",
+]);
+
 type RecordValue = Record<string, unknown>;
+
+const definedOnly = (record: RecordValue): RecordValue =>
+  Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
 
 const isRecord = (value: unknown): value is RecordValue =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -195,26 +206,29 @@ export function normalizeSettings(raw: unknown): LassoSettings {
       x: pillCoordinate(position.x, DEFAULT_SETTINGS.pillPosition.x),
       y: pillCoordinate(position.y, DEFAULT_SETTINGS.pillPosition.y),
     },
-    paletteHotkey: stringOr(
-      value.paletteHotkey,
+    paletteHotkey:
+      boundedString(value.paletteHotkey, MAX_PALETTE_HOTKEY_LENGTH) ??
       DEFAULT_SETTINGS.paletteHotkey,
-      MAX_PALETTE_HOTKEY_LENGTH,
-    )!,
   };
 }
 
 /** Merge a public patch without losing nested siblings or accepting a Mirror id. */
 export function mergeSettings(base: LassoSettings, patch: SettingsPatch): LassoSettings {
-  const value = patch as RecordValue;
+  const value: RecordValue = patch;
   const { mirrorConfigId: _ignored, surfaces, pillPosition, ...rest } = value;
+  const changes = Object.fromEntries(
+    Object.entries(rest).filter(
+      ([key, next]) => next !== undefined || CLEARABLE_SETTINGS_KEYS.has(key),
+    ),
+  );
   return {
     ...base,
-    ...rest,
-    surfaces: isRecord(surfaces) ? { ...base.surfaces, ...surfaces } : base.surfaces,
+    ...changes,
+    surfaces: isRecord(surfaces) ? { ...base.surfaces, ...definedOnly(surfaces) } : base.surfaces,
     pillPosition: isRecord(pillPosition)
-      ? { ...base.pillPosition, ...pillPosition }
+      ? { ...base.pillPosition, ...definedOnly(pillPosition) }
       : base.pillPosition,
-  } as LassoSettings;
+  };
 }
 
 /** Full equality, including the internal Mirror identity. */
@@ -261,12 +275,14 @@ const wantsClear = (
   raw: RecordValue,
   patch: SettingsPatch | undefined,
   key: "convexUrl" | "convexDeviceKey",
-): boolean =>
-  raw[key] === null ||
-  (has(raw, key) && raw[key] === undefined) ||
-  (patch !== undefined &&
-    has(patch as RecordValue, key) &&
-    (patch as RecordValue)[key] === undefined);
+): boolean => {
+  const changes: RecordValue | undefined = patch;
+  return (
+    raw[key] === null ||
+    (has(raw, key) && raw[key] === undefined) ||
+    (changes !== undefined && has(changes, key) && changes[key] === undefined)
+  );
+};
 
 /** Canonical persisted blob. Null keeps an intentional dev-default credential clear. */
 export function encodeSettings(

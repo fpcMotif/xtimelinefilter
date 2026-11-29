@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "flashwright/test";
 
 const DIST = resolve(dirname(fileURLToPath(import.meta.url)), "../dist/assets");
 const MIME: Record<string, string> = {
@@ -45,7 +45,7 @@ test.afterAll(async () => {
 
 function contentBundle(): string {
   const file = readdirSync(DIST).find(
-    (name) => /^non-x-main\.tsx-.*\.js$/.test(name) && !name.includes("-loader-"),
+    (name) => /^(?:src-content-)?non-x-main\.tsx-.*\.js$/.test(name) && !name.includes("-loader-"),
   );
   if (!file) throw new Error("Build the extension first: `bun run build`");
   return file;
@@ -149,11 +149,14 @@ for (const platform of ["threads", "instagram"] as const) {
     await page.keyboard.press("Alt+Shift+b");
     await expect
       .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __collections: { lastDefault?: { statusId: string } } })
-              .__collections.lastDefault?.statusId,
-        ),
+        page.evaluate(() => {
+          const state: unknown = Reflect.get(window, "__collections");
+          const last: unknown =
+            typeof state === "object" && state !== null ? Reflect.get(state, "lastDefault") : null;
+          const statusId: unknown =
+            typeof last === "object" && last !== null ? Reflect.get(last, "statusId") : null;
+          return statusId;
+        }),
       )
       .toBe(`${platform}:${platform === "threads" ? "TWO-2" : "PHOTO_2"}`);
 

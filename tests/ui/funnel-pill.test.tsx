@@ -1,9 +1,11 @@
-import { fireEvent, render } from "@testing-library/preact";
+import { describe, expect, it, vi } from "bun:test";
+
+import { act, fireEvent, render } from "@testing-library/preact";
 import { render as renderPreact } from "preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
+import { present, instanceOf } from "@/core/narrow";
 import { FunnelPill } from "@/ui/funnel-pill";
 import { UI_LAYER } from "@/ui/layers";
 
@@ -17,7 +19,7 @@ function setup(
 ) {
   const store = createFilterStore({ navLanguages: ["ja"] });
   opts.prepare?.(store);
-  const onPositionChange = opts.onPositionChange ?? vi.fn();
+  const onPositionChange = opts.onPositionChange ?? vi.fn<(p: { x: number; y: number }) => void>();
   function ControlledPill() {
     const [open, setOpen] = useState(false);
     return (
@@ -105,7 +107,7 @@ describe("FunnelPill", () => {
       position: { x: window.innerWidth - 20, y: window.innerHeight - 20 },
     });
     fireEvent.click(pill);
-    const dialog = r.getByRole("dialog") as HTMLElement;
+    const dialog = instanceOf(HTMLElement, r.getByRole("dialog"));
     const style = dialog.getAttribute("style") ?? "";
     // anchored via inline positioning, and flipped to a bottom/right anchor (not top/left)
     expect(/bottom\s*:/.test(style)).toBe(true);
@@ -158,16 +160,18 @@ describe("FunnelPill", () => {
       }
       renderPreact(<ControlledPill />, mount);
 
-      const pill = shadow.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Timeline filter"]',
-      )!;
+      const pill = present(
+        shadow.querySelector<HTMLButtonElement>('button[aria-label^="Timeline filter"]'),
+      );
       fireEvent.click(pill);
       expect(shadow.querySelector('[role="dialog"]')).toBeTruthy();
 
       // A FilterPanel chip lives inside the popover, inside the shadow tree.
-      const chip = Array.from(shadow.querySelectorAll("button")).find(
-        (b) => b.textContent?.trim() === "Video",
-      )!;
+      const chip = present(
+        Array.from(shadow.querySelectorAll("button")).find(
+          (b) => b.textContent?.trim() === "Video",
+        ),
+      );
       expect(chip).toBeTruthy();
 
       dispatchRetargetedMouseDown(chip, host);
@@ -208,9 +212,9 @@ describe("FunnelPill", () => {
         );
       }
       renderPreact(<ControlledPill />, mount);
-      const pill = shadow.querySelector<HTMLButtonElement>(
-        'button[aria-label^="Timeline filter"]',
-      )!;
+      const pill = present(
+        shadow.querySelector<HTMLButtonElement>('button[aria-label^="Timeline filter"]'),
+      );
       fireEvent.click(pill);
       expect(shadow.querySelector('[role="dialog"]')).toBeTruthy();
 
@@ -260,7 +264,7 @@ describe("FunnelPill", () => {
 
   it("renders the pill at the provided position", () => {
     const { pill } = setup({ position: { x: 123, y: 234 } });
-    const container = pill.closest("[data-funnel-pill-root]") as HTMLElement;
+    const container = instanceOf(HTMLElement, pill.closest("[data-funnel-pill-root]"));
     const style = container.getAttribute("style") ?? "";
     expect(style).toContain("123");
     expect(style).toContain("234");
@@ -268,7 +272,7 @@ describe("FunnelPill", () => {
 
   it("clamps a stale persisted position into the current viewport", () => {
     const { pill } = setup({ position: { x: 1_000_000, y: 1_000_000 } });
-    const container = pill.closest("[data-funnel-pill-root]") as HTMLElement;
+    const container = instanceOf(HTMLElement, pill.closest("[data-funnel-pill-root]"));
 
     expect(container.style.left).toBe(`${window.innerWidth - 44}px`);
     expect(container.style.top).toBe(`${window.innerHeight - 44}px`);
@@ -276,7 +280,7 @@ describe("FunnelPill", () => {
 
   it("accepts parent position updates after mounting", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const r = render(
       <FunnelPill
         store={store}
@@ -299,7 +303,7 @@ describe("FunnelPill", () => {
       />,
     );
 
-    const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+    const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
     expect(root.getAttribute("style")).toContain("160");
     expect(root.getAttribute("style")).toContain("260");
   });
@@ -315,7 +319,7 @@ describe("FunnelPill", () => {
       document.removeEventListener("keydown", documentKeydown);
     }
 
-    const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+    const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
     const style = root.getAttribute("style") ?? "";
     expect(style).toContain("108");
     expect(style).toContain("132");
@@ -325,7 +329,7 @@ describe("FunnelPill", () => {
   });
 
   it("clamps repeated Arrow movement and persists once on keyup", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({
       position: { x: 0, y: 0 },
       onPositionChange,
@@ -343,12 +347,12 @@ describe("FunnelPill", () => {
 
     expect(onPositionChange).toHaveBeenCalledTimes(1);
     expect(onPositionChange).toHaveBeenLastCalledWith({ x: 16, y: 0 });
-    const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+    const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
     expect(root.getAttribute("style")).toContain("16");
   });
 
   it("does not write when Arrow movement is already at the far viewport edge", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const width = window.innerWidth || 1024;
     const height = window.innerHeight || 768;
     const { pill } = setup({
@@ -365,7 +369,7 @@ describe("FunnelPill", () => {
 
   it("cancels a pending keyboard move when resize clamps its position", () => {
     const width = window.innerWidth;
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({ position: { x: 700, y: 100 }, onPositionChange });
 
     fireEvent.keyDown(pill, { key: "ArrowRight" });
@@ -375,7 +379,7 @@ describe("FunnelPill", () => {
       fireEvent.keyUp(pill, { key: "ArrowRight" });
 
       expect(onPositionChange).not.toHaveBeenCalled();
-      const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+      const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
       expect(root.style.left).toBe("556px");
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
@@ -384,7 +388,7 @@ describe("FunnelPill", () => {
 
   it("cancels a moved drag when resize clamps its position", () => {
     const width = window.innerWidth;
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({ position: { x: 700, y: 100 }, onPositionChange });
 
     fireEvent.pointerDown(pill, { clientX: 700, clientY: 100, pointerId: 1 });
@@ -395,7 +399,7 @@ describe("FunnelPill", () => {
       fireEvent.pointerUp(document, { clientX: 708, clientY: 100, pointerId: 1 });
 
       expect(onPositionChange).not.toHaveBeenCalled();
-      const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+      const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
       expect(root.style.left).toBe("556px");
     } finally {
       Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
@@ -403,14 +407,14 @@ describe("FunnelPill", () => {
   });
 
   it("ignores a non-arrow keydown on the pill: no move, default not prevented", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
 
     // A non-arrow key: `direction` is undefined, so onKeyDown returns before
     // preventing default, stopping propagation, or moving the pill.
     expect(fireEvent.keyDown(pill, { key: "a" })).toBe(true);
 
-    const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+    const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
     const style = root.getAttribute("style") ?? "";
     expect(style).toContain("left: 100px");
     expect(style).toContain("top: 100px");
@@ -418,7 +422,7 @@ describe("FunnelPill", () => {
   });
 
   it("ignores a non-arrow keyup and never commits a pending move", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
 
     // Start a keyboard move so a commit is pending.
@@ -430,7 +434,7 @@ describe("FunnelPill", () => {
   });
 
   it("persists once on blur and Arrow movement never opens the popover", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({
       position: { x: 100, y: 100 },
       onPositionChange,
@@ -450,7 +454,7 @@ describe("FunnelPill", () => {
     // onPositionChange writes chrome.storage.sync (~120 writes/min quota): one
     // write per pointermove burned the whole quota in a single drag and starved
     // every later settings/filter write (the felt "state latency").
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
     fireEvent.pointerDown(pill, { clientX: 100, clientY: 100, pointerId: 1 });
     fireEvent.pointerMove(document, {
@@ -466,16 +470,13 @@ describe("FunnelPill", () => {
     expect(onPositionChange).not.toHaveBeenCalled(); // mid-drag: local state only
     fireEvent.pointerUp(document, { clientX: 160, clientY: 140, pointerId: 1 });
     expect(onPositionChange).toHaveBeenCalledTimes(1);
-    const last = onPositionChange.mock.calls.at(-1)![0] as {
-      x: number;
-      y: number;
-    };
+    const [last] = present(onPositionChange.mock.calls.at(-1));
     expect(last.x).toBeGreaterThan(100);
     expect(last.y).toBeGreaterThan(100);
   });
 
   it("cleans document drag listeners when the pointer is cancelled", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
     fireEvent.pointerDown(pill, { clientX: 100, clientY: 100, pointerId: 1 });
     fireEvent.pointerCancel(document, { pointerId: 1 });
@@ -485,11 +486,13 @@ describe("FunnelPill", () => {
     expect(onPositionChange).not.toHaveBeenCalled();
   });
 
-  it("cleans document drag listeners on unmount", () => {
-    const onPositionChange = vi.fn();
+  it("cleans document drag listeners on unmount", async () => {
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({ position: { x: 100, y: 100 }, onPositionChange });
     fireEvent.pointerDown(pill, { clientX: 100, clientY: 100, pointerId: 1 });
-    r.unmount();
+    await act(() => {
+      r.unmount();
+    });
     fireEvent.pointerMove(document, { clientX: 160, clientY: 140, pointerId: 1 });
     fireEvent.pointerUp(document, { clientX: 160, clientY: 140, pointerId: 1 });
 
@@ -498,7 +501,7 @@ describe("FunnelPill", () => {
 
   it("cancels an active drag when an external position update arrives", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const onOpenChange = vi.fn();
     const r = render(
       <FunnelPill
@@ -527,7 +530,7 @@ describe("FunnelPill", () => {
     fireEvent.pointerUp(document, { clientX: 120, clientY: 100, pointerId: 1 });
 
     expect(onPositionChange).not.toHaveBeenCalled();
-    const root = r.container.querySelector("[data-funnel-pill-root]") as HTMLElement;
+    const root = instanceOf(HTMLElement, r.container.querySelector("[data-funnel-pill-root]"));
     expect(root.style.left).toBe("200px");
     fireEvent.click(pill);
     expect(onOpenChange).toHaveBeenCalledWith(true);
@@ -552,7 +555,7 @@ describe("FunnelPill", () => {
 
   it("mounts in its own fixed container on the pill layer", () => {
     const { pill } = setup();
-    const container = pill.closest("[data-funnel-pill-root]") as HTMLElement;
+    const container = instanceOf(HTMLElement, pill.closest("[data-funnel-pill-root]"));
     expect(container).toBeTruthy();
     expect(Number(container.style.zIndex)).toBe(UI_LAYER.pill);
   });
@@ -613,7 +616,7 @@ describe("FunnelPill", () => {
       value: 0,
     });
     try {
-      const onPositionChange = vi.fn();
+      const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
       const { pill } = setup({
         position: { x: 100, y: 100 },
         onPositionChange,
@@ -630,10 +633,7 @@ describe("FunnelPill", () => {
         pointerId: 1,
       });
       // Clamped to the 1024×768 fallback viewport minus the 44px pill.
-      const last = onPositionChange.mock.calls.at(-1)![0] as {
-        x: number;
-        y: number;
-      };
+      const [last] = present(onPositionChange.mock.calls.at(-1));
       expect(last.x).toBe(1024 - 44);
       expect(last.y).toBe(768 - 44);
     } finally {
@@ -649,7 +649,7 @@ describe("FunnelPill", () => {
   });
 
   it("a pointer drag with no net movement neither persists nor flags the position", () => {
-    const onPositionChange = vi.fn();
+    const onPositionChange = vi.fn<(p: { x: number; y: number }) => void>();
     const { r, pill } = setup({
       position: { x: 100, y: 100 },
       onPositionChange,

@@ -1,3 +1,4 @@
+import { isRecord } from "@/core/is-record";
 import {
   PAGE_ACTIVATE_CHANNEL,
   PAGE_ACTIVATE_READY,
@@ -6,7 +7,10 @@ import {
   PAGE_ACTIVATE_TARGET,
 } from "@/core/protocol";
 
-const textOf = (el: Element): string => el.textContent as string;
+const textOf = (el: Element): string => el.textContent;
+
+const isHtmlElement = (el: Element): el is HTMLElement =>
+  "click" in el && typeof el.click === "function";
 
 const TWEET = 'article[data-testid="tweet"]';
 const CELL = 'div[data-testid="cellInnerDiv"]';
@@ -49,14 +53,10 @@ async function mainWorldActivate(el: Element): Promise<boolean> {
     // that never matches (making the handshake untestable), and the
     // channel + type + requestId triple already binds the reply.
     const onMessage = (event: MessageEvent): void => {
-      const data = event.data as {
-        channel?: string;
-        ok?: boolean;
-        requestId?: string;
-        type?: string;
-      } | null;
+      const data: unknown = event.data;
       if (
-        data?.channel !== PAGE_ACTIVATE_CHANNEL ||
+        !isRecord(data) ||
+        data.channel !== PAGE_ACTIVATE_CHANNEL ||
         data.type !== PAGE_ACTIVATE_RESPONSE ||
         data.requestId !== requestId
       ) {
@@ -77,12 +77,10 @@ async function mainWorldActivate(el: Element): Promise<boolean> {
   });
 }
 
-const isolatedActivate = (el: Element): void => {
-  const target = el as HTMLElement;
-
+const isolatedActivate = (target: Element): void => {
   const win = target.ownerDocument.defaultView;
   if (!win) {
-    target.click();
+    if (isHtmlElement(target)) target.click();
     return;
   }
 
@@ -208,12 +206,7 @@ function findNotInterestedFeedback(cellEl: Element): Element | null {
   if (byPost) return byPost;
   const byFewer = outside.find((b) => SHOW_FEWER_TEXT.test(textOf(b)));
   if (byFewer) return byFewer;
-  const positional =
-    outside.length >= 3
-      ? (outside[2] as Element)
-      : outside.length >= 2
-        ? (outside[1] as Element)
-        : null;
+  const positional = outside[2] ?? outside[1] ?? null;
   return positional && !UNDO_TEXT.test(textOf(positional)) ? positional : null;
 }
 

@@ -1,4 +1,6 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "bun:test";
+
+import { present } from "@/core/narrow";
 
 import type { CollectionStore } from "../types";
 import { capture, freshStore } from "./fixtures";
@@ -41,7 +43,7 @@ describe(`a folder holding ${PER_FOLDER} posts`, () => {
     for (let start = 0; start < TOTAL; start += SEED_BATCH) {
       await Promise.all(
         Array.from({ length: SEED_BATCH }, (_, n) => start + n).map((i) =>
-          store.savePost({ folderId: folderIds[i % FOLDERS] as string, capture: capture(idAt(i)) }),
+          store.savePost({ folderId: present(folderIds[i % FOLDERS]), capture: capture(idAt(i)) }),
         ),
       );
     }
@@ -66,7 +68,7 @@ describe(`a folder holding ${PER_FOLDER} posts`, () => {
   });
 
   it("reads a first page, a cursored later page and a page past the end", async () => {
-    const folderId = folderIds[0] as string;
+    const folderId = present(folderIds[0]);
     // Folder 0 holds every post whose index is a multiple of FOLDERS.
     const expectedAt = (n: number): string => idAt(n * FOLDERS);
 

@@ -483,7 +483,7 @@ export function ListPicker({ picker, onEffect, onCancel, onCreateList }: ListPic
             onInput={(event) =>
               picker.act({
                 type: "query",
-                value: (event.currentTarget as HTMLInputElement).value,
+                value: event.currentTarget.value,
               })
             }
             onKeyDown={onKeyDown}

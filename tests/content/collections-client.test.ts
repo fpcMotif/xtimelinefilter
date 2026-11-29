@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import { createCollectionsClient } from "@/content/collections-client";
 import type { PostCapture } from "@/packages/folders/types";
@@ -20,12 +22,12 @@ function worker(...answers: unknown[]) {
     sent.push(message);
     return message.operation === "begin" ? { ok: true, token: TOKEN } : answers.shift();
   });
-  globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage } });
   return { sent, operations: () => sent.map((message) => message.operation) };
 }
 
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", { storage: globalThis.chrome?.storage });
 });
 
 describe("the page's door to Folders", () => {
@@ -74,7 +76,7 @@ describe("the page's door to Folders", () => {
     );
 
     const sendMessage = vi.fn(async () => ({ ok: false, error: "Folders unavailable" }));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
     await expect(createCollectionsClient().saveToDefaultFolder(capture)).rejects.toThrow(
       "Folders unavailable",
     );
@@ -82,7 +84,7 @@ describe("the page's door to Folders", () => {
 
   it("throws when the fence cannot be minted", async () => {
     const sendMessage = vi.fn(async () => ({ ok: true }));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
     await expect(createCollectionsClient().saveToDefaultFolder(capture)).rejects.toThrow(
       "Invalid collections response",
     );

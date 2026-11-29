@@ -14,7 +14,7 @@ import { installHoverTracker } from "@/content/hover-tracker";
 import { DEFAULT_KEYMAP, installKeyboardLayer } from "@/content/keyboard";
 import { outermostTweet } from "@/content/outermost-tweet";
 import { createOverlayLifecycle } from "@/content/overlay-lifecycle";
-import { isInScope, onRouteChange, resolveScope } from "@/content/route";
+import { isInScope, onPathChange, resolveScope } from "@/content/route";
 import { createScannerHealth } from "@/content/scanner-health";
 import { installSelectTap } from "@/content/select-tap";
 import { Selectors, SYNTHETIC_EVENT_FLAG } from "@/content/selectors";
@@ -55,7 +55,7 @@ const dispatchSyntheticEscape = (target: Document | Element): void => {
     composed: true,
     key: "Escape",
   });
-  (event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG] = true;
+  Reflect.set(event, SYNTHETIC_EVENT_FLAG, true);
   target.dispatchEvent(event);
 };
 
@@ -88,6 +88,9 @@ function installDormantSelectMode(request: () => void): () => void {
 /* v8 ignore next -- installFilterFeature replaces this sentinel before any wired callback can read it */
 const neverStubbed = (_tweet: Element): boolean => false;
 
+const isElementTarget = (target: EventTarget | null): target is Element =>
+  target !== null && "nodeType" in target && target.nodeType === 1;
+
 /** Build one complete content capability. It either commits as a whole or unwinds. */
 async function install(
   settingsStore: SettingsStore,
@@ -102,9 +105,9 @@ async function install(
   };
   const rollback = (): void => {
     for (let index = cleanups.length - 1; index >= 0; index -= 1) {
-      const cleanup = cleanups[index]!;
+      const cleanup = cleanups[index];
       try {
-        cleanup();
+        cleanup?.();
       } catch (error) {
         console.error("[Lasso] activation cleanup failed", error);
       }
@@ -276,7 +279,7 @@ async function install(
       installSelectTap({
         isActive: () => selection.selectMode.value,
         resolveTarget: (eventTarget) => {
-          const origin = eventTarget as Element | null;
+          const origin = isElementTarget(eventTarget) ? eventTarget : null;
           if (origin?.closest?.(`[${TWEET_OVERLAY_ATTRIBUTE}]`)) return null; // check handles itself
           if (origin?.closest?.("#lasso-root")) return null; // clicks on Lasso UI pass through
           const article = outermostTweet(origin?.closest?.(Selectors.TWEET) ?? null);
@@ -311,7 +314,7 @@ async function install(
         },
       }),
     );
-    own(onRouteChange(() => filter.sync()));
+    own(onPathChange(() => filter.sync()));
 
     // Selector breakage detection (story beat 8).
     const health = createScannerHealth({
@@ -357,7 +360,8 @@ async function install(
     if (location.hash === WELCOME_HASH) {
       appState.welcomeOpen.value = true;
       history.replaceState(null, "", location.pathname + location.search);
-    } else if (!(await coach.isOnboarded())) {
+    } else if (!(await coach.isOnboarded()) && !appState.modalOpen()) {
+      // Keys are live during the read, so a Picker may have opened. One modal at a time.
       appState.welcomeOpen.value = true;
     }
 
@@ -370,10 +374,10 @@ async function install(
 
 async function main(): Promise<void> {
   console.info("%c[Lasso] content script booted", "color:#1d9bf0;font-weight:bold", location.href);
-  (window as unknown as { __lasso?: unknown }).__lasso = {
+  Reflect.set(window, "__lasso", {
     booted: true,
     href: location.href,
-  };
+  });
   const settingsStore = createSettings();
   const activation = createContentActivation({
     install: (lifecycle) => install(settingsStore, lifecycle),
@@ -390,7 +394,8 @@ async function main(): Promise<void> {
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) activation.reannounce();
   });
-  if ((document as Document & { prerendering?: boolean }).prerendering) {
+  const prerendering: unknown = Reflect.get(document, "prerendering");
+  if (prerendering) {
     document.addEventListener("prerenderingchange", () => activation.reannounce(), {
       once: true,
     });

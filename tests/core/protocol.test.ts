@@ -1,4 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import * as protocol from "@/core/protocol";
 import {
@@ -86,7 +88,7 @@ type PublicProtocolTypes = [
   StatusRequest,
   StorageChangedMessage,
 ];
-void (undefined as PublicProtocolTypes | undefined);
+export type { PublicProtocolTypes };
 
 // tests/setup.ts only fakes chrome.storage — runtime/tabs stubs are local to
 // this file (house pattern: tests/background/index.test.ts, tests/popup/main.test.ts).
@@ -97,7 +99,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  globalThis.chrome = previousChrome as typeof chrome;
+  installGlobal("chrome", previousChrome);
   vi.restoreAllMocks();
 });
 
@@ -227,7 +229,7 @@ describe("worker Coach protocol", () => {
       .fn()
       .mockResolvedValueOnce({ ok: true, result: { kind: "try-show-tip", show: true } })
       .mockResolvedValueOnce({ ok: true, result: { kind: "ok" } });
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     await expect(requestCoach({ kind: "try-show-tip", tip: "unit", max: 3 })).resolves.toEqual({
       kind: "try-show-tip",
@@ -359,9 +361,9 @@ describe("worker Filter protocol", () => {
       .fn()
       .mockResolvedValueOnce({ ok: true, state: valid })
       .mockResolvedValueOnce({ ok: true, state: { criteria: {} } });
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
-    await expect(requestFilterRead(defaults)).resolves.toEqual(valid);
+    await expect(requestFilterRead(defaults)).resolves.toEqual<unknown>(valid);
     await expect(
       requestFilterCommand({ type: "cycle", id: "kind:video" }, defaults),
     ).rejects.toThrow("Invalid filter response");
@@ -391,7 +393,7 @@ describe("GraphQL catalog protocol", () => {
       ok: true,
       entry: { catalog: { ...catalog, unexpected: {} }, fetchedAt: 1 },
     });
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     await expect(
       requestGraphqlCatalog({ type: "lasso:graphql-catalog", operation: "read" }),
@@ -401,11 +403,11 @@ describe("GraphQL catalog protocol", () => {
 
 describe("list-usage protocol", () => {
   it("rejects a recent response above the requested bound", async () => {
-    globalThis.chrome = {
+    installGlobal("chrome", {
       runtime: {
         sendMessage: vi.fn().mockResolvedValue({ ok: true, listIds: ["1", "2"] }),
       },
-    } as unknown as typeof chrome;
+    });
 
     await expect(
       requestListUsage({
@@ -421,7 +423,7 @@ describe("list-usage protocol", () => {
 describe("sendToBackground", () => {
   it("delivers the message via chrome.runtime.sendMessage", () => {
     const sendMessage = vi.fn(() => Promise.resolve());
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     sendToBackground({ type: "lasso:badge", count: 5 });
 
@@ -430,7 +432,7 @@ describe("sendToBackground", () => {
 
   it("swallows a rejected sendMessage promise", async () => {
     const sendMessage = vi.fn(() => Promise.reject(new Error("no receiver")));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     expect(() => sendToBackground({ type: "lasso:state", state: "awake" })).not.toThrow();
     // let the swallowed rejection's microtask settle before the test ends.
@@ -442,13 +444,13 @@ describe("sendToBackground", () => {
     const sendMessage = vi.fn(() => {
       throw new Error("Extension context invalidated.");
     });
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     expect(() => sendToBackground({ type: "lasso:state", state: "awake" })).not.toThrow();
   });
 
   it("is a no-op when chrome.runtime is absent", () => {
-    globalThis.chrome = {} as unknown as typeof chrome;
+    installGlobal("chrome", {});
 
     expect(() => sendToBackground({ type: "lasso:state", state: "asleep" })).not.toThrow();
   });
@@ -458,7 +460,7 @@ describe("sendToTab", () => {
   it("delegates to chrome.tabs.sendMessage and returns its promise", async () => {
     const response = { awake: true };
     const sendMessage = vi.fn(() => Promise.resolve(response));
-    globalThis.chrome = { tabs: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { tabs: { sendMessage } });
 
     const result = await sendToTab(42, { type: "lasso:status" });
 

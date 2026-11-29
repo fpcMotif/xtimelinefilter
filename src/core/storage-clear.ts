@@ -24,7 +24,7 @@ async function clearLocalData(local: StorageLike): Promise<boolean> {
         (key) =>
           (key.startsWith(`${STORAGE_KEYS.lists}:`) ||
             key.startsWith(`${STORAGE_KEYS.listUsage}:`)) &&
-          !LOCAL_STORAGE_KEYS.includes(key as never),
+          !LOCAL_STORAGE_KEYS.some((known) => known === key),
       ),
     )
     .catch(() => null);

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext, type Page } from "flashwright/test";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXTENSION = resolve(ROOT, "dist");
@@ -15,6 +15,23 @@ const AXE_SOURCE = readFileSync(
 );
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"];
+
+declare global {
+  interface Window {
+    axe: {
+      run: (
+        context: Document,
+        options: unknown,
+      ) => Promise<{
+        violations: Array<{
+          id: string;
+          impact: string | null;
+          nodes: Array<{ target: string[]; html: string; failureSummary: string }>;
+        }>;
+      }>;
+    };
+  }
+}
 
 type AxeViolation = {
   id: string;
@@ -59,23 +76,7 @@ async function withExtensionPage(
 async function axeScan(page: Page): Promise<AxeViolation[]> {
   await page.evaluate(AXE_SOURCE);
   return page.evaluate(async (tags) => {
-    const axe = (
-      window as unknown as {
-        axe: {
-          run: (
-            context: Document,
-            options: unknown,
-          ) => Promise<{
-            violations: Array<{
-              id: string;
-              impact: string | null;
-              nodes: Array<{ target: string[]; html: string; failureSummary: string }>;
-            }>;
-          }>;
-        };
-      }
-    ).axe;
-    const results = await axe.run(document, {
+    const results = await window.axe.run(document, {
       runOnly: { type: "tag", values: tags },
       resultTypes: ["violations"],
     });

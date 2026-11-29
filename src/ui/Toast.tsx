@@ -2,6 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 
 import type { ActiveToast, ToastStore } from "@/core/toast-store";
 import { UI_LAYER } from "@/ui/layers";
+import { motion } from "@/ui/motion.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 
 import { useSignalValue } from "./use-signal-value";
@@ -31,6 +32,9 @@ const styles = stylex.create({
     fontSize: tokens.textSm,
     fontVariantNumeric: "tabular-nums",
     boxSizing: "border-box",
+    animationName: motion.rise,
+    animationDuration: "200ms",
+    animationTimingFunction: tokens.easeOut,
   },
   success: {
     backgroundColor: tokens.primary,
@@ -111,8 +115,14 @@ const styles = stylex.create({
     background: "none",
     color: "inherit",
     cursor: "pointer",
+    transitionProperty: "transform, opacity",
+    transitionDuration: "150ms",
+    transitionTimingFunction: tokens.easeOut,
     ":focus-visible": {
       boxShadow: "0 0 0 2px rgba(255, 255, 255, 0.7)",
+    },
+    ":active": {
+      transform: "scale(0.96)",
     },
   },
 });

@@ -43,6 +43,9 @@ export interface ErrorProfile {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+const isRecordArray = (value: unknown): value is Record<string, unknown>[] =>
+  Array.isArray(value) && value.every(isRecord);
+
 export const REST_PROFILE: ErrorProfile = {
   joinSeparator: "; ",
   rules: [
@@ -94,10 +97,10 @@ export async function ensureOk(res: Response, profile: ErrorProfile): Promise<un
   const envelope = isRecord(json) ? json : null;
   const hasErrors = envelope !== null && Object.hasOwn(envelope, "errors");
   const errors = hasErrors && envelope ? envelope.errors : undefined;
-  if (hasErrors && (!Array.isArray(errors) || !errors.every(isRecord))) {
+  if (hasErrors && !isRecordArray(errors)) {
     throw new XApiError("unknown", profile.unknownFallback);
   }
-  if (Array.isArray(errors) && errors.length > 0) {
+  if (isRecordArray(errors) && errors.length > 0) {
     const message = errors
       .map((error) => (typeof error.message === "string" ? error.message : ""))
       .join(profile.joinSeparator);

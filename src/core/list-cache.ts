@@ -50,24 +50,21 @@ export const isCachedList = (value: unknown): value is XList =>
       value.memberCount >= 0)) &&
   (value.isPrivate === undefined || typeof value.isPrivate === "boolean");
 
+const isCachedOwnerCatalog = (row: unknown): row is CachedOwnerCatalog =>
+  isRecord(row) &&
+  row.schema === 2 &&
+  isOwner(row.owner) &&
+  Array.isArray(row.lists) &&
+  row.lists.length <= 1000 &&
+  row.lists.every(isCachedList) &&
+  typeof row.refreshedAt === "number" &&
+  Number.isFinite(row.refreshedAt) &&
+  row.refreshedAt >= 0 &&
+  Number.isSafeInteger(row.refreshedAt) &&
+  Boolean(normalizeCacheObservation(row.observation));
+
 export function parseCachedOwnerCatalog(value: unknown): CachedOwnerCatalog | null {
-  if (!isRecord(value)) return null;
-  const row = value as Partial<CachedOwnerCatalog>;
-  if (
-    row.schema !== 2 ||
-    !isOwner(row.owner) ||
-    !Array.isArray(row.lists) ||
-    row.lists.length > 1000 ||
-    !row.lists.every(isCachedList) ||
-    typeof row.refreshedAt !== "number" ||
-    !Number.isFinite(row.refreshedAt) ||
-    row.refreshedAt < 0 ||
-    !Number.isSafeInteger(row.refreshedAt) ||
-    !normalizeCacheObservation(row.observation)
-  ) {
-    return null;
-  }
-  return row as CachedOwnerCatalog;
+  return isCachedOwnerCatalog(value) ? value : null;
 }
 
 export interface ListCache {

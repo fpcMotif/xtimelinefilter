@@ -16,7 +16,7 @@ const styles = stylex.create({
     fontSize: tokens.textSm,
     fontWeight: "600",
     outline: "none",
-    transitionProperty: "color, background-color, border-color, box-shadow",
+    transitionProperty: "transform, color, background-color, border-color, box-shadow",
     transitionDuration: "150ms",
     transitionTimingFunction: tokens.easeOut,
     borderWidth: 1,
@@ -25,6 +25,9 @@ const styles = stylex.create({
     boxSizing: "border-box",
     ":focus-visible": {
       boxShadow: `0 0 0 2px oklch(from ${tokens.ring} l c h / 0.55)`,
+    },
+    ":active": {
+      transform: "scale(0.97)",
     },
     ":disabled": {
       pointerEvents: "none",
@@ -81,6 +84,9 @@ const styles = stylex.create({
     ":hover": {
       textDecoration: "underline",
     },
+    ":active": {
+      transform: "none",
+    },
   },
   sizeDefault: {
     height: "2.25rem",
@@ -128,16 +134,6 @@ export type ButtonProps = JSX.IntrinsicElements["button"] & {
   size?: ButtonSize;
   sx?: stylex.StyleXStyles;
 };
-
-export function buttonVariants({
-  variant = "default",
-  size = "default",
-}: {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-} = {}): string {
-  return stylex.props(styles.base, styles[variant], styles[SIZES[size]]).className ?? "";
-}
 
 export function Button({
   class: cls,

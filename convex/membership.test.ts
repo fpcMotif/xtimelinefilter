@@ -1,6 +1,7 @@
-// @vitest-environment edge-runtime
+/// <reference types="bun" />
+import { afterEach, beforeEach, describe, expect, test, vi } from "bun:test";
+
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "./_generated/api";
 import {
@@ -150,7 +151,7 @@ describe("recordAssign", () => {
       ],
     });
 
-    expect(await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).toEqual([
+    expect(await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).toEqual<unknown>([
       { owner, lists: [] },
     ]);
     expect(await t.run((ctx) => ctx.db.query("members").collect())).toEqual([]);
@@ -715,17 +716,22 @@ describe("reconcileAuthor", () => {
 
     const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
     expect(catalog[0]?.lists.map((item) => item.listId).toSorted()).toEqual(["L1", "L2"]);
-    await expect(
-      t.query(api.membership.listsContaining, {
-        deviceKey: DEVICE_KEY,
-        memberIdentity: "user:alice",
-      }),
-    ).resolves.toEqual(
-      expect.arrayContaining([
-        { listId: "L1", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-        { listId: "L2", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-      ]),
-    );
+    const containing = await t.query(api.membership.listsContaining, {
+      deviceKey: DEVICE_KEY,
+      memberIdentity: "user:alice",
+    });
+    expect(containing).toContainEqual({
+      listId: "L1",
+      ownerUserId: owner.userId,
+      present: true,
+      lastSeenAt: T0,
+    });
+    expect(containing).toContainEqual({
+      listId: "L2",
+      ownerUserId: owner.userId,
+      present: true,
+      lastSeenAt: T0,
+    });
   });
 });
 
@@ -994,7 +1000,7 @@ describe("replaceCatalog", () => {
     });
 
     const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
-    expect(catalog).toEqual([
+    expect(catalog).toEqual<unknown>([
       {
         owner,
         lists: [{ listId: "L2", name: "Newer", lastReconciledAt: T0 }],
@@ -1021,7 +1027,7 @@ describe("replaceCatalog", () => {
     });
 
     const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
-    expect(catalog).toEqual([
+    expect(catalog).toEqual<unknown>([
       {
         owner,
         lists: [{ listId: "L2", name: "Last", lastReconciledAt: T0 }],
@@ -1083,9 +1089,9 @@ describe("replaceCatalog", () => {
         },
       ],
     });
-    expect((await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY }))[0]?.lists).toEqual([
-      { listId: "L1", name: "Stale", lastReconciledAt: T0 },
-    ]);
+    expect(
+      (await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY }))[0]?.lists,
+    ).toEqual<unknown>([{ listId: "L1", name: "Stale", lastReconciledAt: T0 }]);
     expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(2);
   });
 });
@@ -1343,7 +1349,7 @@ describe("causal membership observations", () => {
       lists: [],
     });
 
-    expect(await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).toEqual([
+    expect(await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).toEqual<unknown>([
       {
         owner: { ...owner, screenName: "new-handle" },
         lists: [
@@ -1997,9 +2003,8 @@ describe("Mirror capacity", () => {
       ],
     });
 
-    await expect(t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).resolves.toEqual(
-      expect.arrayContaining([expect.objectContaining({ owner: otherOwner })]),
-    );
+    const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
+    expect(catalog.map(({ owner }) => owner)).toContainEqual(otherOwner);
   });
 });
 

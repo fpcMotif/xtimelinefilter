@@ -36,6 +36,7 @@ export interface FoldersClient {
    * nothing else may call this per row.
    */
   countFolderForDelete(folderId: string): Promise<FolderCounts>;
+  countFolders(): Promise<Record<string, number>>;
   /** The deduped, global summary: live Folder count and distinct Saved-Post total. */
   counts(): Promise<CollectionCounts>;
   /** One bounded page of a Folder's Saved Posts. `cursor` null for the first page. */
@@ -57,10 +58,12 @@ const LOCAL_ONLY_REPLICA_STATUS: CollectionReplicaStatus = {
 
 /** A fence minted per write, exactly like the content-script client. */
 async function token(): Promise<CacheObservation> {
-  const response = (await requestCollections({ type: TYPE, operation: "begin" })) as {
-    token: CacheObservation;
-  };
-  return response.token;
+  const response = await requestCollections({ type: TYPE, operation: "begin" });
+  return "token" in response ? response.token : unexpectedResponse();
+}
+
+function unexpectedResponse(): never {
+  throw new Error("Unexpected collections response");
 }
 
 /**
@@ -96,6 +99,9 @@ function createInertFoldersClient(): FoldersClient {
     async countFolderForDelete() {
       return { count: 0, shared: 0 };
     },
+    async countFolders() {
+      return {};
+    },
     async counts() {
       return { folders: 0, savedPosts: 0 };
     },
@@ -114,22 +120,22 @@ function createInertFoldersClient(): FoldersClient {
 function createWorkerFoldersClient(): FoldersClient {
   return {
     async listFolders() {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "list-folders",
         includeDeleted: false,
-      })) as { folders: Folder[] };
-      return response.folders;
+      });
+      return "folders" in response ? response.folders : unexpectedResponse();
     },
 
     async createFolder(name) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "create-folder",
         name,
         token: await token(),
-      })) as { folder: Folder };
-      return response.folder;
+      });
+      return "folder" in response ? response.folder : unexpectedResponse();
     },
 
     async renameFolder(folderId, name) {
@@ -162,55 +168,62 @@ function createWorkerFoldersClient(): FoldersClient {
     },
 
     async countFolder(folderId) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "count-folder",
         folderId,
-      })) as { count: number };
-      return response.count;
+      });
+      return "count" in response ? response.count : unexpectedResponse();
     },
 
     async countFolderForDelete(folderId) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "count-folder-shared",
         folderId,
-      })) as FolderCounts;
+      });
+      if (!("count" in response) || !("shared" in response)) return unexpectedResponse();
       return { count: response.count, shared: response.shared };
     },
 
+    async countFolders() {
+      const response = await requestCollections({
+        type: TYPE,
+        operation: "count-folders",
+      });
+      return "folderCounts" in response ? response.folderCounts : unexpectedResponse();
+    },
+
     async counts() {
-      const response = (await requestCollections({ type: TYPE, operation: "counts" })) as {
-        counts: CollectionCounts;
-      };
-      return response.counts;
+      const response = await requestCollections({ type: TYPE, operation: "counts" });
+      return "counts" in response ? response.counts : unexpectedResponse();
     },
 
     async readFolderPage(folderId, limit, cursor) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "read-folder-page",
         folderId,
         limit,
         cursor,
-      })) as { page: FolderPage };
-      return response.page;
+      });
+      return "page" in response ? response.page : unexpectedResponse();
     },
 
     async syncNow() {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "sync-now",
-      })) as { replicaStatus: CollectionReplicaStatus };
-      return response.replicaStatus;
+      });
+      return "replicaStatus" in response ? response.replicaStatus : unexpectedResponse();
     },
 
     async replicaStatus() {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "replica-status",
-      })) as { replicaStatus: CollectionReplicaStatus };
-      return response.replicaStatus;
+      });
+      return "replicaStatus" in response ? response.replicaStatus : unexpectedResponse();
     },
   };
 }

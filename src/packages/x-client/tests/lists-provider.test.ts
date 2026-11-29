@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
+import { fakeFetch } from "@tests/helpers/fakes";
+
+import { present } from "@/core/narrow";
 import {
   fetchMembershipListIds,
   fetchOwnedLists,
@@ -12,6 +15,11 @@ import {
 
 const creds = { csrf: "ct0", bearer: "B" };
 
+type FetchImpl = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+const urlOf = (input: string | URL | Request): string =>
+  input instanceof Request ? input.url : String(input);
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -21,7 +29,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe("fetchOwnedLists", () => {
   it("gets the first ownership page with auth headers and maps it to XList[]", async () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn<FetchImpl>(async () =>
       jsonResponse({
         lists: [
           { id_str: "1", name: "Research", member_count: 12 },
@@ -31,7 +39,7 @@ describe("fetchOwnedLists", () => {
       }),
     );
     const lists = await fetchOwnedLists({
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fakeFetch(fetchMock),
       creds,
     });
 
@@ -39,17 +47,19 @@ describe("fetchOwnedLists", () => {
       { id: "1", name: "Research", memberCount: 12 },
       { id: "2", name: "Friends" },
     ]);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const [input, init] = present(fetchMock.mock.calls[0]);
+    const url = urlOf(input);
     const params = new URL(url).searchParams;
     expect(new URL(url).pathname).toBe("/i/api/1.1/lists/ownerships.json");
     expect(params.get("count")).toBe("1000");
     expect(params.get("cursor")).toBe("-1");
-    expect((init.headers as Record<string, string>)["x-csrf-token"]).toBe("ct0");
-    expect(init.credentials).toBe("include");
+    expect(new Headers(init?.headers).get("x-csrf-token")).toBe("ct0");
+    expect(init?.credentials).toBe("include");
   });
 
   it("reads every ownership page and keeps the first copy of each List", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      const url = urlOf(input);
       const cursor = new URL(url).searchParams.get("cursor");
       if (cursor === "-1") {
         return jsonResponse({
@@ -69,20 +79,19 @@ describe("fetchOwnedLists", () => {
       });
     });
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).resolves.toEqual([
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).resolves.toEqual([
       { id: "1", name: "First" },
       { id: "2", name: "Two" },
       { id: "3", name: "Three" },
     ]);
     expect(
-      fetchMock.mock.calls.map(([url]) => new URL(url as string).searchParams.get("cursor")),
+      fetchMock.mock.calls.map(([input]) => new URL(urlOf(input)).searchParams.get("cursor")),
     ).toEqual(["-1", "44"]);
   });
 
   it("uses next_cursor_str when next_cursor cannot represent the cursor exactly", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      const url = urlOf(input);
       const cursor = new URL(url).searchParams.get("cursor");
       if (cursor === "-1") {
         return jsonResponse({
@@ -94,29 +103,26 @@ describe("fetchOwnedLists", () => {
       return jsonResponse({ lists: [{ id_str: "2", name: "Two" }], next_cursor: 0 });
     });
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).resolves.toEqual([
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).resolves.toEqual([
       { id: "1", name: "One" },
       { id: "2", name: "Two" },
     ]);
-    expect(new URL(fetchMock.mock.calls[1]?.[0] as string).searchParams.get("cursor")).toBe(
+    expect(new URL(urlOf(present(fetchMock.mock.calls[1])[0])).searchParams.get("cursor")).toBe(
       "9007199254740993",
     );
   });
 
   it("accepts the cursor digit boundary", async () => {
     const cursor = "9".repeat(MAX_LIST_CURSOR_DIGITS);
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      const url = urlOf(input);
       if (new URL(url).searchParams.get("cursor") === "-1") {
         return jsonResponse({ lists: [], next_cursor_str: cursor });
       }
       return jsonResponse({ lists: [], next_cursor: 0 });
     });
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).resolves.toEqual([]);
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -125,9 +131,9 @@ describe("fetchOwnedLists", () => {
       jsonResponse({ lists: [], next_cursor_str: "9".repeat(MAX_LIST_CURSOR_DIGITS + 1) }),
     );
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -138,17 +144,17 @@ describe("fetchOwnedLists", () => {
         next_cursor: 0,
       }),
     );
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("rejects non-object List rows before accepting a catalog", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ lists: [null], next_cursor: 0 }));
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("omits invalid optional fields without rejecting valid List rows", async () => {
@@ -162,9 +168,7 @@ describe("fetchOwnedLists", () => {
       }),
     );
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).resolves.toEqual([
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).resolves.toEqual([
       { id: "3", name: "Unknown optional fields" },
       { id: "4", name: "Valid", memberCount: 0, isPrivate: false },
     ]);
@@ -172,17 +176,17 @@ describe("fetchOwnedLists", () => {
 
   it("requires a terminal cursor before it accepts a catalog", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ lists: [] }));
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("rejects repeated and invalid cursors", async () => {
     for (const next_cursor_str of ["-1", "01", "9".repeat(MAX_LIST_CURSOR_DIGITS + 1)]) {
       const fetchMock = vi.fn(async () => jsonResponse({ lists: [], next_cursor_str }));
-      await expect(
-        fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-      ).rejects.toMatchObject({ kind: "unknown" });
+      await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+        kind: "unknown",
+      });
     }
   });
 
@@ -193,9 +197,9 @@ describe("fetchOwnedLists", () => {
       return jsonResponse({ lists: [], next_cursor_str: String(page) });
     });
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
     expect(fetchMock).toHaveBeenCalledTimes(MAX_LIST_CATALOG_PAGES);
   });
 
@@ -206,9 +210,9 @@ describe("fetchOwnedLists", () => {
     }));
     const atLimit = vi.fn(async () => jsonResponse({ lists: boundary, next_cursor: 0 }));
 
-    await expect(
-      fetchOwnedLists({ fetch: atLimit as unknown as typeof fetch, creds }),
-    ).resolves.toHaveLength(MAX_LIST_CATALOG_IDS);
+    await expect(fetchOwnedLists({ fetch: fakeFetch(atLimit), creds })).resolves.toHaveLength(
+      MAX_LIST_CATALOG_IDS,
+    );
 
     const overLimit = vi.fn(async () =>
       jsonResponse({
@@ -216,9 +220,9 @@ describe("fetchOwnedLists", () => {
         next_cursor: 0,
       }),
     );
-    await expect(
-      fetchOwnedLists({ fetch: overLimit as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(overLimit), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
     expect(overLimit).toHaveBeenCalledOnce();
   });
 
@@ -230,9 +234,9 @@ describe("fetchOwnedLists", () => {
     lists.push({ id_str: "1", name: "Duplicate" });
     const fetchMock = vi.fn(async () => jsonResponse({ lists, next_cursor: 0 }));
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).resolves.toHaveLength(MAX_LIST_CATALOG_IDS);
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).resolves.toHaveLength(
+      MAX_LIST_CATALOG_IDS,
+    );
   });
 
   it("keeps generous legacy id/name boundaries but rejects oversized rows", async () => {
@@ -241,9 +245,9 @@ describe("fetchOwnedLists", () => {
     const atLimit = vi.fn(async () =>
       jsonResponse({ lists: [{ id_str: boundaryId, name: boundaryName }], next_cursor: 0 }),
     );
-    await expect(
-      fetchOwnedLists({ fetch: atLimit as unknown as typeof fetch, creds }),
-    ).resolves.toEqual([{ id: boundaryId, name: boundaryName }]);
+    await expect(fetchOwnedLists({ fetch: fakeFetch(atLimit), creds })).resolves.toEqual([
+      { id: boundaryId, name: boundaryName },
+    ]);
 
     const tooLongId = "1".repeat(MAX_LIST_ID_DIGITS + 1);
     const tooLongName = "x".repeat(MAX_LIST_NAME_CODE_POINTS + 1);
@@ -252,9 +256,9 @@ describe("fetchOwnedLists", () => {
       { id_str: "1", name: tooLongName },
     ]) {
       const fetchMock = vi.fn(async () => jsonResponse({ lists: [row], next_cursor: 0 }));
-      await expect(
-        fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-      ).rejects.toMatchObject({ kind: "unknown" });
+      await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+        kind: "unknown",
+      });
     }
   });
 
@@ -266,37 +270,37 @@ describe("fetchOwnedLists", () => {
       )
       .mockResolvedValueOnce(jsonResponse({}, 500));
 
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("rejects malformed catalog envelopes instead of claiming there are no Lists", async () => {
     for (const body of [{}, { lists: {} }]) {
       const fetchMock = vi.fn(async () => jsonResponse(body));
-      await expect(
-        fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-      ).rejects.toMatchObject({ kind: "unknown" });
+      await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+        kind: "unknown",
+      });
     }
   });
 
   it("maps rate limits and other HTTP failures to typed errors", async () => {
     const rateLimited = vi.fn(async () => jsonResponse({}, 429));
-    await expect(
-      fetchOwnedLists({ fetch: rateLimited as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "rate-limited" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(rateLimited), creds })).rejects.toMatchObject({
+      kind: "rate-limited",
+    });
 
     const unknown = vi.fn(async () => jsonResponse({}, 500));
-    await expect(
-      fetchOwnedLists({ fetch: unknown as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(unknown), creds })).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("maps auth failures to a typed error", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({}, 401));
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "auth" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "auth",
+    });
   });
 });
 
@@ -305,18 +309,18 @@ describe("fetchOwnedLists — ensureOk adoption", () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ errors: [{ code: 88, message: "Rate limit exceeded" }] }, 200),
     );
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "rate-limited" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "rate-limited",
+    });
   });
 
   it("classifies non-429/401/403 statuses through REST_PROFILE body errors", async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ errors: [{ code: 32, message: "Could not authenticate you" }] }, 400),
     );
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "auth" });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "auth",
+    });
   });
 });
 
@@ -332,7 +336,7 @@ describe("story beat 4 — picker anatomy data", () => {
       }),
     );
     const lists = await fetchOwnedLists({
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fakeFetch(fetchMock),
       creds,
     });
     expect(lists.map((list) => list.isPrivate)).toEqual([false, true]);
@@ -346,28 +350,27 @@ describe("story beat 4 — picker anatomy data", () => {
           headers: { "x-rate-limit-reset": "1750000123" },
         }),
     );
-    await expect(
-      fetchOwnedLists({ fetch: fetchMock as unknown as typeof fetch, creds }),
-    ).rejects.toMatchObject({ kind: "rate-limited", resetAt: 1750000123 });
+    await expect(fetchOwnedLists({ fetch: fakeFetch(fetchMock), creds })).rejects.toMatchObject({
+      kind: "rate-limited",
+      resetAt: 1750000123,
+    });
   });
 });
 
 describe("fetchMembershipListIds — the picker's already-in checks", () => {
   it("reads every owned-membership page, dedupes ids, and returns them", async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      const url = urlOf(input);
       const cursor = new URL(url).searchParams.get("cursor");
       if (cursor === "-1") {
         return jsonResponse({ lists: [{ id_str: "9" }], next_cursor_str: "12" });
       }
       return jsonResponse({ lists: [{ id_str: "12" }, { id_str: "9" }], next_cursor: 0 });
     });
-    const ids = await fetchMembershipListIds(
-      { fetch: fetchMock as unknown as typeof fetch, creds },
-      "jane",
-    );
+    const ids = await fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane");
 
     expect(ids).toEqual(["9", "12"]);
-    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    const url = urlOf(present(fetchMock.mock.calls[0])[0]);
     const params = new URL(url).searchParams;
     expect(new URL(url).pathname).toBe("/i/api/1.1/lists/memberships.json");
     expect(params.get("screen_name")).toBe("jane");
@@ -379,7 +382,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
   it("returns null on a non-OK response or later-page failure", async () => {
     const failed = vi.fn(async () => jsonResponse({}, 500));
     await expect(
-      fetchMembershipListIds({ fetch: failed as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(failed), creds }, "jane"),
     ).resolves.toBeNull();
 
     const laterFailure = vi
@@ -387,7 +390,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
       .mockResolvedValueOnce(jsonResponse({ lists: [{ id_str: "1" }], next_cursor: 7 }))
       .mockResolvedValueOnce(jsonResponse({}, 500));
     await expect(
-      fetchMembershipListIds({ fetch: laterFailure as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(laterFailure), creds }, "jane"),
     ).resolves.toBeNull();
   });
 
@@ -403,14 +406,15 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     ]) {
       const fetchMock = vi.fn(async () => jsonResponse(body));
       await expect(
-        fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+        fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
       ).resolves.toBeNull();
     }
   });
 
   it("accepts the membership cursor digit boundary", async () => {
     const cursor = "9".repeat(MAX_LIST_CURSOR_DIGITS);
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      const url = urlOf(input);
       if (new URL(url).searchParams.get("cursor") === "-1") {
         return jsonResponse({ lists: [], next_cursor_str: cursor });
       }
@@ -418,7 +422,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     });
 
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -429,7 +433,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     );
 
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledOnce();
   });
@@ -442,7 +446,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     });
 
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(MAX_LIST_CATALOG_PAGES);
   });
@@ -453,14 +457,14 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     }));
     const atLimit = vi.fn(async () => jsonResponse({ lists: ids, next_cursor: 0 }));
     await expect(
-      fetchMembershipListIds({ fetch: atLimit as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(atLimit), creds }, "jane"),
     ).resolves.toHaveLength(MAX_LIST_CATALOG_IDS);
 
     const duplicates = vi.fn(async () =>
       jsonResponse({ lists: [...ids, { id_str: "1" }], next_cursor: 0 }),
     );
     await expect(
-      fetchMembershipListIds({ fetch: duplicates as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(duplicates), creds }, "jane"),
     ).resolves.toHaveLength(MAX_LIST_CATALOG_IDS);
 
     const overLimit = vi.fn(async () =>
@@ -470,7 +474,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
       }),
     );
     await expect(
-      fetchMembershipListIds({ fetch: overLimit as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(overLimit), creds }, "jane"),
     ).resolves.toBeNull();
     expect(overLimit).toHaveBeenCalledOnce();
   });
@@ -480,14 +484,14 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
       jsonResponse({ lists: [{ id: 42 }], next_cursor_str: "0" }),
     );
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toEqual(["42"]);
   });
 
   it("returns [] only for an explicit terminal empty page", async () => {
     const fetchMock = vi.fn(async () => jsonResponse({ lists: [], next_cursor: 0 }));
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toEqual([]);
   });
 
@@ -496,7 +500,7 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
       throw new TypeError("network down");
     });
     await expect(
-      fetchMembershipListIds({ fetch: fetchMock as unknown as typeof fetch, creds }, "jane"),
+      fetchMembershipListIds({ fetch: fakeFetch(fetchMock), creds }, "jane"),
     ).resolves.toBeNull();
   });
 });

@@ -72,7 +72,7 @@ function readAuthor(article: Element, screenName: string | undefined): TweetCapt
 function readUserId(article: Element): string | undefined {
   const tid = hostOwn(article, CaptureSelectors.FOLLOW_BUTTON)?.getAttribute("data-testid");
   const m = tid ? FOLLOW_BUTTON_USER_ID_RE.exec(tid) : null;
-  return m ? (m[1] as string) : undefined;
+  return m?.[1];
 }
 
 function readText(article: Element): string | undefined {

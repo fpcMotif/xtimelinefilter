@@ -10,7 +10,13 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
 
 /** Focus a transient surface without moving the underlying page. Older DOM
     shims do not accept FocusOptions, so retain the plain-focus fallback. */
-export function focusWithoutScroll(element: HTMLElement | null): void {
+type FocusTarget = Element & HTMLOrSVGElement;
+
+function isFocusTarget(element: Element | null): element is FocusTarget {
+  return element !== null && "focus" in element && typeof element.focus === "function";
+}
+
+export function focusWithoutScroll(element: FocusTarget | null): void {
   if (!element) return;
   try {
     element.focus({ preventScroll: true });
@@ -36,18 +42,20 @@ export function scrollIntoViewWithin(
 /** Focus as seen from the container's tree — inside an open Shadow DOM,
     `document.activeElement` is the shadow *host*, never the inner element. */
 function activeElementOf(container: HTMLElement): Element | null {
-  return (container.getRootNode() as Document | ShadowRoot).activeElement;
+  const root = container.getRootNode();
+  if (root instanceof Document || root instanceof ShadowRoot) return root.activeElement;
+  return null;
 }
 
-function previouslyFocusedElement(container: HTMLElement): HTMLElement | null {
+function previouslyFocusedElement(container: HTMLElement): FocusTarget | null {
   const root = container.getRootNode();
   // An in-page Lasso dialog lives in a Shadow DOM. Its host is the document's
   // active element only while focus is inside that tree; otherwise the real
   // prior target is document.activeElement.
   if (root instanceof ShadowRoot && document.activeElement === root.host) {
-    return root.activeElement as HTMLElement | null;
+    return isFocusTarget(root.activeElement) ? root.activeElement : null;
   }
-  return document.activeElement as HTMLElement | null;
+  return isFocusTarget(document.activeElement) ? document.activeElement : null;
 }
 
 /**
@@ -59,7 +67,7 @@ function previouslyFocusedElement(container: HTMLElement): HTMLElement | null {
  * an open Shadow DOM, and a container-level listener works across that boundary
  * without depending on event retargeting.
  */
-export function useFocusTrap(containerRef: RefObject<HTMLElement>, active = true): void {
+export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active = true): void {
   useEffect(() => {
     if (!active) return;
     const container = containerRef.current;
@@ -75,25 +83,25 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement>, active = true
       focusWithoutScroll(container);
     }
 
-    function onKeyDown(e: KeyboardEvent) {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
-      const items = focusableElements(container!);
-      if (items.length === 0) {
+      const items = focusableElements(container);
+      const firstItem = items[0];
+      const lastItem = items[items.length - 1];
+      if (!firstItem || !lastItem) {
         e.preventDefault();
-        focusWithoutScroll(container!);
+        focusWithoutScroll(container);
         return;
       }
-      const firstItem = items[0]!;
-      const lastItem = items[items.length - 1]!;
-      const focused = activeElementOf(container!);
-      if (e.shiftKey && (focused === firstItem || !container!.contains(focused))) {
+      const focused = activeElementOf(container);
+      if (e.shiftKey && (focused === firstItem || !container.contains(focused))) {
         e.preventDefault();
         focusWithoutScroll(lastItem);
-      } else if (!e.shiftKey && (focused === lastItem || !container!.contains(focused))) {
+      } else if (!e.shiftKey && (focused === lastItem || !container.contains(focused))) {
         e.preventDefault();
         focusWithoutScroll(firstItem);
       }
-    }
+    };
 
     container.addEventListener("keydown", onKeyDown);
 

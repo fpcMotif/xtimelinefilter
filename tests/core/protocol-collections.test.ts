@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import type { CacheObservation } from "@/core/cache-observation";
 import {
@@ -88,6 +90,7 @@ const VALID: Record<CollectionsOperation, CollectionsRequest> = {
   "list-bookmark-evidence": { type: TYPE, operation: "list-bookmark-evidence", statusId: STATUS },
   "count-folder": { type: TYPE, operation: "count-folder", folderId: FOLDER },
   "count-folder-shared": { type: TYPE, operation: "count-folder-shared", folderId: FOLDER },
+  "count-folders": { type: TYPE, operation: "count-folders" },
   counts: { type: TYPE, operation: "counts" },
   "save-to-default-folder": {
     type: TYPE,
@@ -106,10 +109,14 @@ const VALID: Record<CollectionsOperation, CollectionsRequest> = {
   "replica-status": { type: TYPE, operation: "replica-status" },
 };
 
+const plain = (value: object): Record<string, unknown> => ({ ...value });
+
 const rest = (n: number, fill = "x"): string => fill.repeat(n);
 
+const originalChrome = globalThis.chrome;
+
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", originalChrome);
 });
 
 describe("collections request guard", () => {
@@ -130,7 +137,7 @@ describe("collections request guard", () => {
 
   it("rejects an extra key and a missing key on every operation", () => {
     for (const operation of COLLECTIONS_OPERATIONS) {
-      const valid = VALID[operation] as Record<string, unknown>;
+      const valid = plain(VALID[operation]);
       expect(isCollectionsRequest({ ...valid, extra: 1 }), `${operation} +extra`).toBe(false);
       for (const key of Object.keys(valid)) {
         const { [key]: _dropped, ...missing } = valid;
@@ -141,7 +148,7 @@ describe("collections request guard", () => {
 
   it("fences exactly the writes with an observation token", () => {
     for (const operation of COLLECTIONS_OPERATIONS) {
-      const valid = VALID[operation] as Record<string, unknown>;
+      const valid = plain(VALID[operation]);
       const isWrite = COLLECTIONS_WRITES.includes(operation);
       expect(Object.hasOwn(valid, "token"), `${operation} token presence`).toBe(isWrite);
       if (isWrite) {
@@ -178,7 +185,7 @@ describe("collections request guard", () => {
   });
 
   it("validates the capture it will store, including its nested shapes", () => {
-    const save = VALID["save-post"] as Record<string, unknown>;
+    const save = plain(VALID["save-post"]);
     // A capture with no durable id is VALID on the wire — the worker answers
     // "unsavable" rather than the surface having to pre-judge it.
     expect(
@@ -361,6 +368,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": { evidence: [] },
       "count-folder": { count: 0 },
       "count-folder-shared": { count: 0, shared: 0 },
+      "count-folders": { folderCounts: {} },
       counts: { counts: { folders: 0, savedPosts: 0 } },
       "save-to-default-folder": {
         defaultSave: {
@@ -398,6 +406,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": ["evidence"],
       "count-folder": ["count"],
       "count-folder-shared": ["count", "shared"],
+      "count-folders": ["folderCounts"],
       counts: ["counts"],
       "save-to-default-folder": ["defaultSave"],
       "read-folder-page": ["page"],
@@ -452,6 +461,7 @@ describe("account freedom on the wire", () => {
       "list-bookmark-evidence": ["type", "operation", "statusId"],
       "count-folder": ["type", "operation", "folderId"],
       "count-folder-shared": ["type", "operation", "folderId"],
+      "count-folders": ["type", "operation"],
       counts: ["type", "operation"],
       "save-to-default-folder": ["type", "operation", "capture", "token"],
       "read-folder-page": ["type", "operation", "folderId", "limit", "cursor"],
@@ -468,20 +478,16 @@ describe("account freedom on the wire", () => {
 
 /** Points chrome.runtime.sendMessage at one canned worker answer. */
 const send = (response: unknown): void => {
-  globalThis.chrome = {
-    runtime: { sendMessage: vi.fn().mockResolvedValue(response) },
-  } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage: vi.fn().mockResolvedValue(response) } });
 };
 
 describe("collections response validation", () => {
   it("refuses to submit a request that does not validate", async () => {
     send({ ok: true });
-    await expect(
-      requestCollections({
-        type: TYPE,
-        operation: "create-folder",
-      } as unknown as CollectionsRequest),
-    ).rejects.toThrow("Invalid collections request");
+    const invalid: unknown = Reflect.apply(requestCollections, undefined, [
+      { type: TYPE, operation: "create-folder" },
+    ]);
+    await expect(invalid).rejects.toThrow("Invalid collections request");
   });
 
   it("surfaces an ok:false error string", async () => {
@@ -636,6 +642,29 @@ describe("collections response validation", () => {
       "Invalid collections response",
     );
 
+    send({ ok: true, folderCounts: { [FOLDER]: 2 } });
+    await expect(requestCollections(VALID["count-folders"])).resolves.toEqual({
+      ok: true,
+      folderCounts: { [FOLDER]: 2 },
+    });
+    for (const broken of [
+      "not-a-record",
+      [],
+      { nope: 2 },
+      { [FOLDER]: -1 },
+      { [FOLDER]: 1.5 },
+      { [FOLDER]: "2" },
+    ]) {
+      send({ ok: true, folderCounts: broken });
+      await expect(requestCollections(VALID["count-folders"])).rejects.toThrow(
+        "Invalid collections response",
+      );
+    }
+    send({ ok: true, folderCounts: { [FOLDER]: 1 }, extra: 1 });
+    await expect(requestCollections(VALID["count-folders"])).rejects.toThrow(
+      "Invalid collections response",
+    );
+
     send({ ok: true, page: { posts: [post], nextCursor: "5:1" } });
     await expect(requestCollections(VALID["read-folder-page"])).resolves.toMatchObject({
       ok: true,
@@ -717,7 +746,7 @@ describe("collections response validation", () => {
 
   it("lets a write answer with an acknowledgement and nothing more", async () => {
     send({ ok: true });
-    await expect(requestCollections(VALID["set-note"])).resolves.toEqual({ ok: true });
+    await expect(requestCollections(VALID["set-note"])).resolves.toEqual<unknown>({ ok: true });
     send({ ok: true, post: null });
     await expect(requestCollections(VALID["set-note"])).rejects.toThrow(
       "Invalid collections response",

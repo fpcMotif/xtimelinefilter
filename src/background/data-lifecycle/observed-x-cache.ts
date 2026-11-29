@@ -4,6 +4,7 @@ import {
   normalizeCacheObservation,
   normalizeCacheObservationClock,
 } from "@/core/cache-observation";
+import { isRecord } from "@/core/is-record";
 import { listCacheOwnerKey, parseCachedOwnerCatalog } from "@/core/list-cache";
 import type {
   GraphqlCatalogRequest,
@@ -13,10 +14,7 @@ import type {
 } from "@/core/protocol";
 import type { StorageLike } from "@/core/storage-areas";
 import { STORAGE_KEYS } from "@/core/storage-keys";
-import {
-  isGraphqlCatalog,
-  type GraphqlOperationCatalog,
-} from "@/packages/x-client/graphql-contract";
+import { isGraphqlCatalog } from "@/packages/x-client/graphql-contract";
 
 /** List and GraphQL caches share one persisted observation clock and its fences. */
 export function createObservedXCache(local: StorageLike, createCacheUuid: () => string) {
@@ -32,17 +30,17 @@ export function createObservedXCache(local: StorageLike, createCacheUuid: () => 
       const items = await local.get(null);
       const catalogs = Object.entries(items)
         .filter(([key]) => key.startsWith(`${STORAGE_KEYS.lists}:`))
-        .map(([key, value]) => ({ key, catalog: parseCachedOwnerCatalog(value) }))
-        .filter(
-          (row) =>
-            row.catalog &&
-            row.key === listCacheOwnerKey(row.catalog.owner.userId) &&
+        .flatMap(([key, value]) => {
+          const catalog = parseCachedOwnerCatalog(value);
+          return catalog &&
+            key === listCacheOwnerKey(catalog.owner.userId) &&
             decideCacheObservation(
               normalizeCacheObservationClock(items[STORAGE_KEYS.cacheObservation], createCacheUuid),
-              row.catalog.observation,
-            ) === "existing",
-        )
-        .map((row) => ({ owner: row.catalog!.owner, lists: row.catalog!.lists }))
+              catalog.observation,
+            ) === "existing"
+            ? [{ owner: catalog.owner, lists: catalog.lists }]
+            : [];
+        })
         // oxlint-disable-next-line unicorn/no-array-sort -- fresh owned array; Chrome 106 lacks toSorted().
         .sort((left, right) => left.owner.screenName.localeCompare(right.owner.screenName))
         .slice(0, 32);
@@ -91,21 +89,21 @@ export function createObservedXCache(local: StorageLike, createCacheUuid: () => 
   const graphqlCatalog = async (request: GraphqlCatalogRequest): Promise<GraphqlCatalogSuccess> => {
     const raw = await local.get([STORAGE_KEYS.graphqlCatalog, STORAGE_KEYS.cacheObservation]);
     const envelope = raw[STORAGE_KEYS.graphqlCatalog];
-    const rawEntry = envelope as Record<string, unknown>;
-    const storedFetchedAt = rawEntry?.fetchedAt;
+    const storedObservation = isRecord(envelope)
+      ? normalizeCacheObservation(envelope.observation)
+      : null;
     const entry =
-      typeof envelope === "object" &&
-      envelope !== null &&
-      isGraphqlCatalog(rawEntry.catalog) &&
-      typeof storedFetchedAt === "number" &&
-      Number.isSafeInteger(storedFetchedAt) &&
-      storedFetchedAt >= 0 &&
-      normalizeCacheObservation(rawEntry.observation)
-        ? (envelope as {
-            catalog: GraphqlOperationCatalog;
-            fetchedAt: number;
-            observation: import("@/core/cache-observation").CacheObservation;
-          })
+      isRecord(envelope) &&
+      isGraphqlCatalog(envelope.catalog) &&
+      typeof envelope.fetchedAt === "number" &&
+      Number.isSafeInteger(envelope.fetchedAt) &&
+      envelope.fetchedAt >= 0 &&
+      storedObservation
+        ? {
+            catalog: envelope.catalog,
+            fetchedAt: envelope.fetchedAt,
+            observation: storedObservation,
+          }
         : null;
     const clock = normalizeCacheObservationClock(
       raw[STORAGE_KEYS.cacheObservation],

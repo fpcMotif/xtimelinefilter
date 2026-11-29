@@ -1,4 +1,4 @@
-import { CRITERIA_BY_ID, LINK_DEST_LABELS } from "@/core/filter-criteria";
+import { CRITERIA_BY_ID, LINK_DEST_LABELS, isLinkDest } from "@/core/filter-criteria";
 import type {
   CriterionId,
   FilterMode,
@@ -6,7 +6,6 @@ import type {
   FilterScope,
   FilterScopeKey,
   FilterState,
-  LinkDest,
   LinkRule,
 } from "@/core/filter-types";
 
@@ -120,31 +119,28 @@ function normalizeLinkRules(raw: unknown): LinkRule[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .flatMap((rule) => {
-      if (
-        !isRecord(rule) ||
-        !isBoundedString(rule.host, 253) ||
-        typeof rule.dest !== "string" ||
-        !Object.hasOwn(LINK_DEST_LABELS, rule.dest)
-      )
-        return [];
-      return [{ host: rule.host, dest: rule.dest as LinkDest }];
+      if (!isRecord(rule) || !isBoundedString(rule.host, 253) || !isLinkDest(rule.dest)) return [];
+      return [{ host: rule.host, dest: rule.dest }];
     })
     .slice(0, MAX_FILTER_LINK_RULES);
 }
 
 function normalizePresets(raw: unknown): FilterPreset[] {
   if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
   return raw
     .flatMap((preset) => {
       if (
         !isRecord(preset) ||
         !isBoundedString(preset.id, MAX_FILTER_ID_LENGTH) ||
+        seenIds.has(preset.id) ||
         !isBoundedString(preset.name, MAX_FILTER_NAME_LENGTH) ||
         typeof preset.onlyMyLanguages !== "boolean" ||
         !isRecord(preset.criteria) ||
         (preset.myLanguages !== undefined && !Array.isArray(preset.myLanguages))
       )
         return [];
+      seenIds.add(preset.id);
       const next: FilterPreset = {
         id: preset.id,
         name: preset.name,
@@ -204,7 +200,7 @@ export function selectionChanged(a: FilterState, b: FilterState): boolean {
   const bCriteria = Object.entries(b.criteria);
   if (
     aCriteria.length !== bCriteria.length ||
-    aCriteria.some(([id, mode]) => b.criteria[id as CriterionId] !== mode)
+    aCriteria.some(([id, mode]) => b.criteria[id] !== mode)
   )
     return true;
   if (

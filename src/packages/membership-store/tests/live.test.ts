@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
+import { DEFAULT_SETTINGS } from "@/core/settings";
 import type { LassoSettings, SettingsStore } from "@/core/settings";
 import {
   createLiveMembershipStore,
@@ -25,7 +26,7 @@ function settings() {
   const listeners = new Set<(next: LassoSettings) => void>();
   return {
     emit(next: MirrorConfig) {
-      for (const listener of listeners) listener(next as LassoSettings);
+      for (const listener of listeners) listener({ ...DEFAULT_SETTINGS, ...next });
     },
     store: {
       subscribe(listener: (next: LassoSettings) => void) {
@@ -52,7 +53,7 @@ function staleSettings() {
   let listener: ((next: LassoSettings) => void) | undefined;
   return {
     emit(next: MirrorConfig) {
-      listener?.(next as LassoSettings);
+      listener?.({ ...DEFAULT_SETTINGS, ...next });
     },
     store: {
       subscribe(next: (value: LassoSettings) => void) {
@@ -325,7 +326,7 @@ describe("createLiveMembershipStore", () => {
       subscribe() {
         return unsubscribe;
       },
-    } as Pick<SettingsStore, "subscribe">;
+    } satisfies Pick<SettingsStore, "subscribe">;
     const live = createLiveMembershipStore({}, store, vi.fn());
 
     const stop = live.observe({ kind: "bulk" }, (snapshot) => snapshots.push(snapshot));

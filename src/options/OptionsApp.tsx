@@ -7,6 +7,7 @@ import { type Coach, createCoach } from "@/core/coach";
 import { createFilterStore, type FilterStore } from "@/core/filter-store";
 import { detectPlatform, keycaps, type Platform } from "@/core/keycaps";
 import { readCachedCatalog } from "@/core/list-cache";
+import { present } from "@/core/narrow";
 import { requestLassoDataClear, type ClearDataResponse } from "@/core/protocol";
 import { type BackendStrategy, createSettings, type SettingsStore } from "@/core/settings";
 import { PRIVACY_LINE } from "@/core/strings";
@@ -33,6 +34,8 @@ import {
   Switch,
 } from "@/ui/components";
 import { CriteriaMatrix } from "@/ui/criteria-matrix";
+import { motion } from "@/ui/motion.stylex";
+import { select } from "@/ui/select.stylex";
 import { COMMAND_LABELS } from "@/ui/ShortcutsSheet";
 import { tokens } from "@/ui/tokens.stylex";
 import { useSignalValue } from "@/ui/use-signal-value";
@@ -43,15 +46,38 @@ export const ACTIVATION_COPY = {
   "on-demand": "Only when I use the toolbar or press c",
 } as const;
 
-export const BACKEND_COPY: Record<BackendStrategy, string> = {
-  dom: "Drive X's own English menus — slow; requires a currently visible post and uses only what you could click yourself",
-  rest: "X's web REST endpoints — fast, same calls X's site makes; not the developer API",
-  graphql:
-    "GraphQL — fastest; uses private endpoints and reads operation IDs from X's page bundles. May break or conflict with X policy. Opt in deliberately.",
+const ACTIVATIONS = ["auto", "on-demand"] as const;
+const BACKENDS: BackendStrategy[] = ["dom", "rest", "graphql"];
+
+export const BACKEND_COPY: Record<BackendStrategy, { title: string; detail: string }> = {
+  dom: {
+    title: "Drive X's own English menus",
+    detail: "Slow. Requires a currently visible post and uses only what you could click yourself.",
+  },
+  rest: {
+    title: "X's web REST endpoints",
+    detail: "Fast. The same calls X's site makes, not the developer API.",
+  },
+  graphql: {
+    title: "GraphQL",
+    detail:
+      "Fastest. Uses private endpoints and reads operation IDs from X's page bundles. May break or conflict with X policy. Opt in deliberately.",
+  },
 };
 
 export const DEFAULT_LIST_NONE = "None — always ask";
-export const DEFAULT_LIST_HINT = "Alt+Shift+L adds straight to this List.";
+
+export function chordLabel(combo: string, platform: Platform): string {
+  return keycaps(combo, platform).join(platform === "mac" ? "" : "+");
+}
+
+export const defaultListHint = (platform: Platform) =>
+  `${chordLabel("Alt+Shift+l", platform)} adds straight to this List.`;
+export const DEFAULT_LIST_HINT = defaultListHint("other");
+
+export const SYNC_HELPER =
+  "Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Leave either blank for local-only Folders.";
+export const SYNC_WARNING = "Anyone with this URL and key can access the same personal collection.";
 
 /** Names everything Privacy Clear destroys, so the on-screen promise matches it. */
 export const CLEAR_CONFIRMATION =
@@ -106,6 +132,9 @@ export interface OptionsAppProps {
  * user-facing copy, and the data Lasso keeps is named and wipeable.
  */
 
+const RAIL_ITEM = 34;
+const RAIL_GAP = 2;
+
 const pulse = stylex.keyframes({
   "0%, 100%": { opacity: 1 },
   "50%": { opacity: 0.5 },
@@ -115,12 +144,130 @@ const styles = stylex.create({
   layoutLoading: {
     marginInline: "auto",
     display: "flex",
+    flexDirection: {
+      default: "column",
+      [breakpoints.md]: "row",
+    },
     width: "100%",
     maxWidth: "920px",
-    gap: "2rem",
-    paddingInline: "1.5rem",
-    paddingBlock: "2.5rem",
+    gap: {
+      default: "1.25rem",
+      [breakpoints.md]: "2rem",
+    },
+    paddingInline: {
+      default: "1rem",
+      [breakpoints.md]: "1.5rem",
+    },
+    paddingTop: {
+      default: 0,
+      [breakpoints.md]: "2.5rem",
+    },
+    paddingBottom: "2.5rem",
     boxSizing: "border-box",
+  },
+  loadingTopGap: {
+    paddingTop: "2.5rem",
+  },
+  asideNav: {
+    position: {
+      default: "sticky",
+      [breakpoints.md]: "static",
+    },
+    top: 0,
+    zIndex: 10,
+    width: {
+      default: "auto",
+      [breakpoints.md]: "196px",
+    },
+    flexShrink: 0,
+    marginInline: {
+      default: "-1rem",
+      [breakpoints.md]: 0,
+    },
+    backgroundColor: {
+      default: "oklch(from " + tokens.background + " l c h / 0.82)",
+      [breakpoints.md]: "transparent",
+    },
+    backdropFilter: {
+      default: "blur(12px)",
+      [breakpoints.md]: "none",
+    },
+    borderBottomWidth: {
+      default: "1px",
+      [breakpoints.md]: 0,
+    },
+    borderBottomStyle: "solid",
+    borderBottomColor: "oklch(from " + tokens.border + " l c h / 0.7)",
+  },
+  mdOnly: {
+    display: {
+      default: "none",
+      [breakpoints.md]: "flex",
+    },
+  },
+  mdOnlyBlock: {
+    display: {
+      default: "none",
+      [breakpoints.md]: "block",
+    },
+  },
+  nav: {
+    position: "relative",
+    display: "flex",
+    flexDirection: {
+      default: "row",
+      [breakpoints.md]: "column",
+    },
+    gap: {
+      default: "0.25rem",
+      [breakpoints.md]: RAIL_GAP + "px",
+    },
+    overflowX: {
+      default: "auto",
+      [breakpoints.md]: "visible",
+    },
+    scrollbarWidth: "none",
+    paddingInline: {
+      default: "1rem",
+      [breakpoints.md]: 0,
+    },
+    paddingBlock: {
+      default: "0.5rem",
+      [breakpoints.md]: 0,
+    },
+  },
+  railIndicator: {
+    display: {
+      default: "none",
+      [breakpoints.md]: "block",
+    },
+    pointerEvents: "none",
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: RAIL_ITEM + "px",
+    borderRadius: tokens.radiusLg,
+    backgroundColor: tokens.secondary,
+    transitionProperty: "transform",
+    transitionDuration: "260ms",
+    transitionTimingFunction: tokens.easeOut,
+    "::before": {
+      content: '""',
+      position: "absolute",
+      left: "0.75rem",
+      top: "50%",
+      width: "0.375rem",
+      height: "0.375rem",
+      marginTop: "-0.1875rem",
+      borderRadius: tokens.radiusFull,
+      backgroundColor: tokens.primary,
+    },
+  },
+  mainEnter: {
+    animationName: motion.fade,
+    animationDuration: "240ms",
+    animationTimingFunction: tokens.easeOut,
   },
   layoutError: {
     marginInline: "auto",
@@ -335,7 +482,10 @@ const styles = stylex.create({
     borderWidth: 0,
   },
   tableRow: {
-    borderBottomWidth: "1px",
+    borderBottomWidth: {
+      default: "1px",
+      ":last-child": 0,
+    },
     borderStyle: "solid",
     borderColor: "oklch(from " + tokens.border + " l c h / 0.6)",
   },
@@ -363,13 +513,6 @@ const styles = stylex.create({
     color: tokens.faint,
     fontSize: tokens.textCompact,
     marginTop: "0.25rem",
-    marginInline: 0,
-    marginBottom: 0,
-  },
-  faintCompactMt2: {
-    color: tokens.faint,
-    fontSize: tokens.textCompact,
-    marginTop: "0.5rem",
     marginInline: 0,
     marginBottom: 0,
   },
@@ -412,11 +555,54 @@ const styles = stylex.create({
     color: tokens.success,
     fontWeight: "500",
   },
-  statusSuccessBlock: {
-    color: tokens.success,
-    marginTop: "0.5rem",
-    display: "block",
-    fontSize: tokens.textXs,
+  savedDock: {
+    pointerEvents: "none",
+    position: "fixed",
+    insetInline: 0,
+    bottom: "1.25rem",
+    zIndex: 20,
+    display: "flex",
+    justifyContent: "center",
+  },
+  savedPill: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.375rem",
+    borderRadius: tokens.radiusFull,
+    borderWidth: "1px",
+    borderStyle: "solid",
+    borderColor: tokens.border,
+    backgroundColor: tokens.popover,
+    color: tokens.popoverForeground,
+    boxShadow: "0 4px 14px oklch(0 0 0 / 0.16)",
+    paddingInline: "0.75rem",
+    paddingBlock: "0.375rem",
+    fontSize: tokens.textCompact,
+    fontWeight: "600",
+    animationName: motion.rise,
+    animationDuration: "220ms",
+    animationTimingFunction: tokens.easeOut,
+    "::before": {
+      content: '""',
+      width: "0.375rem",
+      height: "0.375rem",
+      borderRadius: tokens.radiusFull,
+      backgroundColor: tokens.success,
+    },
+  },
+  switchRow: {
+    cursor: "pointer",
+  },
+  syncWarning: {
+    marginTop: 0,
+    marginInline: 0,
+    marginBottom: "0.875rem",
+    borderRadius: tokens.radiusLg,
+    backgroundColor: tokens.secondary,
+    color: tokens.foreground,
+    paddingInline: "0.75rem",
+    paddingBlock: "0.5rem",
+    fontSize: tokens.textCompact,
     fontWeight: "500",
   },
   textSm: {
@@ -456,24 +642,41 @@ const styles = stylex.create({
     marginBottom: 0,
   },
   railButton: {
+    position: "relative",
     fontSize: tokens.textCompact,
+    fontWeight: "500",
     display: "flex",
+    flexShrink: 0,
     alignItems: "center",
-    gap: "0.625rem",
+    height: RAIL_ITEM + "px",
+    whiteSpace: "nowrap",
     borderRadius: tokens.radiusLg,
-    paddingInline: "0.75rem",
-    paddingBlock: "0.5rem",
+    paddingLeft: {
+      default: "0.75rem",
+      [breakpoints.md]: "1.75rem",
+    },
+    paddingRight: "0.75rem",
     textAlign: "left",
-    transitionProperty: "color, background-color",
+    transitionProperty: "color, background-color, scale",
     transitionDuration: "150ms",
+    transitionTimingFunction: tokens.easeOut,
     outline: "none",
     border: "none",
     cursor: "pointer",
+    scale: {
+      default: "1",
+      ":active": "0.98",
+    },
+    ":focus-visible": {
+      boxShadow: "0 0 0 2px oklch(from " + tokens.ring + " l c h / 0.55)",
+    },
   },
   railButtonActive: {
-    backgroundColor: tokens.secondary,
+    backgroundColor: {
+      default: tokens.secondary,
+      [breakpoints.md]: "transparent",
+    },
     color: tokens.foreground,
-    fontWeight: "600",
   },
   railButtonInactive: {
     color: tokens.mutedForeground,
@@ -485,19 +688,26 @@ const styles = stylex.create({
       color: tokens.foreground,
     },
   },
-  railDot: {
-    height: "0.375rem",
-    width: "0.375rem",
-    borderRadius: tokens.radiusFull,
-  },
-  railDotActive: {
-    backgroundColor: tokens.primary,
-  },
-  railDotInactive: {
-    backgroundColor: tokens.faint,
-  },
   cardScrollMt: {
-    scrollMarginTop: "2.5rem",
+    scrollMarginTop: {
+      default: "4.25rem",
+      [breakpoints.md]: "2.5rem",
+    },
+    boxShadow: "0 1px 2px oklch(0 0 0 / 0.05)",
+  },
+  replayRow: {
+    marginTop: "1rem",
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.75rem",
+  },
+  clearCopy: {
+    display: "flex",
+    minWidth: "12rem",
+    flex: 1,
+    flexDirection: "column",
+    gap: "0.125rem",
   },
   subContainer: {
     marginBottom: "0.5rem",
@@ -518,11 +728,20 @@ const styles = stylex.create({
     borderWidth: "1px",
     borderStyle: "solid",
     paddingLeft: "0.75rem",
-    paddingRight: "0.75rem",
+    paddingRight: "2rem",
     fontSize: tokens.textSm,
     outline: "none",
+    appearance: "none",
+    cursor: "pointer",
+    textOverflow: "ellipsis",
+    backgroundImage: select.chevron,
+    backgroundRepeat: "no-repeat",
+    backgroundPosition: "right 0.75rem center",
     transitionProperty: "color, box-shadow, border-color",
     transitionDuration: "150ms",
+    ":hover": {
+      borderColor: tokens.faint,
+    },
     ":focus-visible": {
       borderColor: tokens.primary,
       boxShadow: "0 0 0 2px oklch(from " + tokens.ring + " l c h / 0.4)",
@@ -567,11 +786,13 @@ export function OptionsApp({
   const [clearFailed, setClearFailed] = useState(false);
   const [replayed, setReplayed] = useState(false);
   const [urlError, setUrlError] = useState(false);
-  const [syncSaved, setSyncSaved] = useState(false);
+  const [savedTick, setSavedTick] = useState(0);
   const [mirrorTest, setMirrorTest] = useState<"idle" | "testing" | "connected" | "failed">("idle");
   const [confirmClear, setConfirmClear] = useState(false);
   const [activeRail, setActiveRail] = useState<string>(RAIL[0].target);
   const mounted = useRef(false);
+  const railJump = useRef(false);
+  const railNav = useRef<HTMLElement>(null);
   const catalogRevision = useRef(0);
   const filterState = useSignalValue(filter.state);
   const { current, latest, loadError, saveError, retry, patch, beginClear } =
@@ -631,27 +852,53 @@ export function OptionsApp({
   // happy-dom has no IntersectionObserver; the rail then stays click-driven.
   useEffect(() => {
     if (!loaded || typeof IntersectionObserver === "undefined") return;
+    const atPageEnd = () =>
+      window.scrollY > 0 &&
+      window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
     const io = new IntersectionObserver(
       (entries) => {
+        if (railJump.current || atPageEnd()) return;
         for (const entry of entries) {
           if (entry.isIntersecting) setActiveRail(entry.target.id);
         }
       },
       { rootMargin: "-15% 0px -70% 0px" },
     );
-    for (const { target } of RAIL) io.observe(document.getElementById(target)!);
-    return () => io.disconnect();
+    for (const { target } of RAIL) io.observe(present(document.getElementById(target), target));
+    const releaseJump = () => {
+      railJump.current = false;
+    };
+    const onScroll = () => {
+      if (!railJump.current && atPageEnd()) setActiveRail(RAIL.at(-1)?.target ?? RAIL[0].target);
+    };
+    window.addEventListener("scrollend", releaseJump);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      io.disconnect();
+      window.removeEventListener("scrollend", releaseJump);
+      window.removeEventListener("scroll", onScroll);
+    };
   }, [loaded]);
+
+  useEffect(() => {
+    const nav = railNav.current;
+    const item = nav?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!nav || !item || nav.scrollWidth <= nav.clientWidth) return;
+    nav.scrollTo?.({
+      left: item.offsetLeft - (nav.clientWidth - item.offsetWidth) / 2,
+      behavior: "smooth",
+    });
+  }, [activeRail, loaded]);
 
   useEffect(() => {
     document.documentElement.toggleAttribute("data-hc", Boolean(current?.highContrast));
   }, [current?.highContrast]);
 
   useEffect(() => {
-    if (!syncSaved) return;
-    const timer = setTimeout(() => setSyncSaved(false), 1600);
+    if (savedTick === 0) return;
+    const timer = setTimeout(() => setSavedTick(0), 1600);
     return () => clearTimeout(timer);
-  }, [syncSaved]);
+  }, [savedTick]);
 
   if (!current && loadError) {
     return (
@@ -670,7 +917,7 @@ export function OptionsApp({
 
   if (!current) {
     return (
-      <div data-loading="" {...stylex.props(styles.layoutLoading)}>
+      <div data-loading="" {...stylex.props(styles.layoutLoading, styles.loadingTopGap)}>
         <aside {...stylex.props(styles.aside)}>
           <div {...stylex.props(styles.asideSkeleton)} />
         </aside>
@@ -683,9 +930,13 @@ export function OptionsApp({
     );
   }
 
+  const save = (p: Parameters<typeof patch>[0]) => {
+    patch(p, () => setSavedTick((tick) => tick + 1));
+  };
+
   const patchSync = (p: Parameters<typeof patch>[0]) => {
     patch(p, () => {
-      setSyncSaved(true);
+      setSavedTick((tick) => tick + 1);
       setMirrorTest("idle");
     });
   };
@@ -725,33 +976,45 @@ export function OptionsApp({
 
   return (
     <div {...stylex.props(styles.layoutLoading)}>
-      <aside {...stylex.props(styles.aside)}>
+      <aside {...stylex.props(styles.asideNav)}>
         <div {...stylex.props(styles.stickyNav)}>
-          <div {...stylex.props(styles.brandHeader)}>
+          <div {...stylex.props(styles.brandHeader, styles.mdOnly)}>
             <div {...stylex.props(styles.brandRow)}>
               <LassoMark size={22} sx={styles.brandMark} />
               <span {...stylex.props(styles.brandTitle)}>Lasso</span>
             </div>
             <span {...stylex.props(styles.brandSubtitle)}>Settings</span>
           </div>
-          <nav aria-label="Settings sections" {...stylex.props(styles.colGap1)}>
+          <nav ref={railNav} aria-label="Settings sections" {...stylex.props(styles.nav)}>
+            <span
+              aria-hidden="true"
+              {...stylex.props(styles.railIndicator)}
+              style={{
+                transform: `translateY(${
+                  RAIL.findIndex((item) => item.target === activeRail) * (RAIL_ITEM + RAIL_GAP)
+                }px)`,
+              }}
+            />
             {RAIL.map((item) => (
               <RailItem
                 key={item.target}
                 label={item.label}
                 target={item.target}
                 active={item.target === activeRail}
-                onActivate={() => setActiveRail(item.target)}
+                onActivate={() => {
+                  railJump.current = true;
+                  setActiveRail(item.target);
+                }}
               />
             ))}
           </nav>
-          <div {...stylex.props(styles.localFirstBadgeWrap)}>
+          <div {...stylex.props(styles.localFirstBadgeWrap, styles.mdOnlyBlock)}>
             <Badge variant="success">Local-first</Badge>
           </div>
         </div>
       </aside>
 
-      <main {...stylex.props(styles.mainContent)}>
+      <main {...stylex.props(styles.mainContent, styles.mainEnter)}>
         <header {...stylex.props(styles.colGap1)}>
           <h1 {...stylex.props(styles.pageTitle)}>Settings</h1>
           <p {...stylex.props(styles.pageSubtitle)}>How and when Lasso runs on x.com.</p>
@@ -768,12 +1031,12 @@ export function OptionsApp({
             aria-labelledby="activation-title"
             {...stylex.props(styles.colGap2)}
           >
-            {(Object.keys(ACTIVATION_COPY) as Array<keyof typeof ACTIVATION_COPY>).map((value) => (
+            {ACTIVATIONS.map((value) => (
               <RadioCard
                 key={value}
                 name="activation"
                 checked={current.activation === value}
-                onSelect={() => patch({ activation: value })}
+                onSelect={() => save({ activation: value })}
               >
                 {ACTIVATION_COPY[value]}
               </RadioCard>
@@ -791,14 +1054,15 @@ export function OptionsApp({
             aria-labelledby="connection-title"
             {...stylex.props(styles.colGap2)}
           >
-            {(Object.keys(BACKEND_COPY) as BackendStrategy[]).map((value) => (
+            {BACKENDS.map((value) => (
               <RadioCard
                 key={value}
                 name="backend"
                 checked={current.backend === value}
-                onSelect={() => patch({ backend: value })}
+                onSelect={() => save({ backend: value })}
+                description={BACKEND_COPY[value].detail}
               >
-                {BACKEND_COPY[value]}
+                {BACKEND_COPY[value].title}
               </RadioCard>
             ))}
           </div>
@@ -813,9 +1077,9 @@ export function OptionsApp({
                 : ""
             }
             onChange={(e) => {
-              const value = (e.currentTarget as HTMLSelectElement).value;
+              const value = e.currentTarget.value;
               const separator = value.indexOf(":");
-              patch({
+              save({
                 defaultList:
                   separator < 0
                     ? undefined
@@ -836,7 +1100,7 @@ export function OptionsApp({
             ))}
           </select>
           {current.defaultList && (
-            <p {...stylex.props(styles.mutedCompactMt2)}>{DEFAULT_LIST_HINT}</p>
+            <p {...stylex.props(styles.mutedCompactMt2)}>{defaultListHint(platform)}</p>
           )}
           {lists.length === 0 && (
             <p {...stylex.props(styles.mutedCompactMt2)}>
@@ -848,12 +1112,13 @@ export function OptionsApp({
         <Section
           title="Folders"
           id="folders"
-          helper="Free-form collections you own — no X account needed. File a post with Alt+Shift+B."
+          helper={`Free-form collections you own — no X account needed. File a post with ${chordLabel("Alt+Shift+b", platform)}.`}
         >
           <FoldersOptions
             client={foldersClient}
             defaultFolderId={current.defaultFolderId}
-            onPatchDefault={(defaultFolderId) => patch({ defaultFolderId })}
+            saveChord={chordLabel("Alt+Shift+b", platform)}
+            onPatchDefault={(defaultFolderId) => save({ defaultFolderId })}
           />
         </Section>
 
@@ -887,14 +1152,18 @@ export function OptionsApp({
           id="filter"
           helper="Narrow Home and List timelines by content type. The chips, the language gate, and link categories all live here — and sync to the funnel pill on x.com and the toolbar popup."
         >
-          <div {...stylex.props(styles.rowBetweenMb4TextMd)}>
+          <label
+            htmlFor="filter-enabled"
+            {...stylex.props(styles.rowBetweenMb4TextMd, styles.switchRow)}
+          >
             Filter the timeline
             <Switch
+              id="filter-enabled"
               label="Filter the timeline"
               checked={filterState.enabled}
               onChange={(on) => filter.setEnabled(on)}
             />
-          </div>
+          </label>
 
           <Sub heading="What to filter">
             Cycle each chip off → only → hide. “Only” keeps just those posts; “hide” drops them.
@@ -911,14 +1180,18 @@ export function OptionsApp({
           <Sub heading="My languages" sx={styles.subMt5}>
             When “only my languages” is on, posts outside this allowlist are hidden.
           </Sub>
-          <div {...stylex.props(styles.rowBetweenMb3)}>
+          <label
+            htmlFor="filter-only-my-languages"
+            {...stylex.props(styles.rowBetweenMb3, styles.switchRow)}
+          >
             Only my languages
             <Switch
+              id="filter-only-my-languages"
               label="Only my languages"
               checked={filterState.onlyMyLanguages}
               onChange={(on) => filter.setOnlyMyLanguages(on)}
             />
-          </div>
+          </label>
           <MyLanguagesEditor store={filter} />
 
           <Sub heading="Link rules" sx={styles.subMt5}>
@@ -930,7 +1203,10 @@ export function OptionsApp({
           <Sub heading="Display" sx={styles.subMt5}>
             How filtered posts leave the timeline.
           </Sub>
-          <div {...stylex.props(styles.rowBetweenTextSm)}>
+          <label
+            htmlFor="filter-compact-hidden"
+            {...stylex.props(styles.rowBetweenTextSm, styles.switchRow)}
+          >
             <span>
               Hide filtered posts completely
               <span {...stylex.props(styles.faintXsBlockMt0_5)}>
@@ -938,11 +1214,12 @@ export function OptionsApp({
               </span>
             </span>
             <Switch
+              id="filter-compact-hidden"
               label="Hide filtered posts completely"
               checked={filterState.compactHidden}
               onChange={(on) => filter.setCompactHidden(on)}
             />
-          </div>
+          </label>
 
           <Sub heading="Presets" sx={styles.subMt5}>
             Save the current selection, then apply it from the popup or funnel pill. Rename or
@@ -956,15 +1233,16 @@ export function OptionsApp({
           id="surfaces"
           helper="Where the filter shows up on x.com: the floating funnel pill, the command palette, and the palette's shortcut."
         >
-          <SurfaceOptions settings={current} onPatch={patch} />
+          <SurfaceOptions settings={current} onPatch={save} />
         </Section>
 
         <Section
           title="Sync across Chrome installations"
           id="sync"
           badge="Optional Convex sync"
-          helper="Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Anyone with that pair can access the same personal collection; leave either blank for local-only Folders."
+          helper={SYNC_HELPER}
         >
+          <p {...stylex.props(styles.syncWarning)}>{SYNC_WARNING}</p>
           <div {...stylex.props(styles.mirrorGrid)}>
             <div {...stylex.props(styles.flex1Col1_5)}>
               <span {...stylex.props(styles.sectionLabel)}>Deployment URL</span>
@@ -976,7 +1254,7 @@ export function OptionsApp({
                 placeholder="https://your-app.convex.cloud"
                 value={mirrorDraft.url}
                 onChange={(e) => {
-                  const value = (e.currentTarget as HTMLInputElement).value;
+                  const value = e.currentTarget.value;
                   setMirrorDraft((draft) => ({ ...draft, url: value }));
                   setMirrorTest("idle");
                   const raw = value.trim();
@@ -1008,7 +1286,7 @@ export function OptionsApp({
                 placeholder="matches LASSO_DEVICE_KEY"
                 value={mirrorDraft.deviceKey}
                 onChange={(e) => {
-                  const value = (e.currentTarget as HTMLInputElement).value;
+                  const value = e.currentTarget.value;
                   setMirrorDraft((draft) => ({ ...draft, deviceKey: value }));
                   setMirrorTest("idle");
                   patchSync({ convexDeviceKey: value.trim() || undefined });
@@ -1040,22 +1318,21 @@ export function OptionsApp({
               )}
             </span>
           </div>
-          {syncSaved && (
-            <span aria-live="polite" {...stylex.props(styles.statusSuccessBlock)}>
-              Saved
-            </span>
-          )}
         </Section>
 
         <Section title="Accessibility" id="access">
-          <div {...stylex.props(styles.rowBetweenTextMd)}>
+          <label
+            htmlFor="high-contrast"
+            {...stylex.props(styles.rowBetweenTextMd, styles.switchRow)}
+          >
             Higher-contrast buttons
             <Switch
+              id="high-contrast"
               label="Higher-contrast buttons"
               checked={current.highContrast}
-              onChange={(on) => patch({ highContrast: on })}
+              onChange={(on) => save({ highContrast: on })}
             />
-          </div>
+          </label>
           <p {...stylex.props(styles.faintCompactMt1)}>
             AA-safe deeper amber on the accent controls.
           </p>
@@ -1063,10 +1340,31 @@ export function OptionsApp({
 
         <Section title="Privacy & data" id="privacy">
           <p {...stylex.props(styles.textSm)}>{PRIVACY_LINE}</p>
+          <div {...stylex.props(styles.replayRow)}>
+            <Button
+              variant="outline"
+              size="pill"
+              onClick={() =>
+                void coach
+                  .replayIntro()
+                  .then(() => {
+                    if (mounted.current) setReplayed(true);
+                  })
+                  .catch(() => {})
+              }
+            >
+              Replay intro
+            </Button>
+            {replayed && (
+              <span {...stylex.props(styles.mutedCompact)}>On your next visit to x.com</span>
+            )}
+          </div>
           <div {...stylex.props(styles.clearDangerBox)}>
             {confirmClear ? (
               <>
-                <span {...stylex.props(styles.textCompactMedium)}>{CLEAR_CONFIRMATION}</span>
+                <span {...stylex.props(styles.textCompactMedium, styles.clearCopy)}>
+                  {CLEAR_CONFIRMATION}
+                </span>
                 <Button
                   variant="destructive"
                   size="pill"
@@ -1105,48 +1403,35 @@ export function OptionsApp({
                 </Button>
               </>
             ) : (
-              <Button
-                variant="destructive"
-                size="pill"
-                onClick={() => {
-                  setClearFailed(false);
-                  setConfirmClear(true);
-                }}
-              >
-                Clear Lasso data
-              </Button>
-            )}
-            {cleared && !confirmClear && (
-              <span {...stylex.props(styles.mutedCompact)}>Cleared</span>
+              <>
+                <p {...stylex.props(styles.mutedCompact, styles.clearCopy)}>
+                  Clears browser data only. It does not delete data already in your Convex
+                  deployment.
+                </p>
+                {cleared && <span {...stylex.props(styles.mutedCompact)}>Cleared</span>}
+                <Button
+                  variant="destructive"
+                  size="pill"
+                  onClick={() => {
+                    setClearFailed(false);
+                    setConfirmClear(true);
+                  }}
+                >
+                  Clear Lasso data
+                </Button>
+              </>
             )}
             {clearFailed && (
               <span aria-live="polite" {...stylex.props(styles.errorTextCompact)}>
                 Could not clear all data. Try again.
               </span>
             )}
-            <Button
-              variant="outline"
-              size="pill"
-              onClick={() =>
-                void coach
-                  .replayIntro()
-                  .then(() => {
-                    if (mounted.current) setReplayed(true);
-                  })
-                  .catch(() => {})
-              }
-            >
-              Replay intro
-            </Button>
-            {replayed && (
-              <span {...stylex.props(styles.mutedCompact)}>On your next visit to x.com</span>
-            )}
           </div>
-          <p {...stylex.props(styles.faintCompactMt2)}>
-            Clears browser data only. It does not delete data already in your Convex deployment.
-          </p>
         </Section>
       </main>
+      <div role="status" {...stylex.props(styles.savedDock)}>
+        {savedTick > 0 && <span {...stylex.props(styles.savedPill)}>Saved</span>}
+      </div>
     </div>
   );
 }
@@ -1175,9 +1460,6 @@ function RailItem({
         active ? styles.railButtonActive : styles.railButtonInactive,
       )}
     >
-      <span
-        {...stylex.props(styles.railDot, active ? styles.railDotActive : styles.railDotInactive)}
-      />
       {label}
     </button>
   );

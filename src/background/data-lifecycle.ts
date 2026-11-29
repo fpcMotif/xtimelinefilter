@@ -2,6 +2,7 @@ import {
   createCollections,
   defaultCollectionStore,
   defaultDatabaseDestroyer,
+  type CollectionReplicaConnection,
   type CollectionReplicaRemoteFactory,
   type CollectionStoreFactory,
   type DatabaseDestroyer,
@@ -18,7 +19,7 @@ import {
   normalizeFilterState,
   type FilterCommand,
 } from "@/core/filter-domain";
-import type { FilterState } from "@/core/filter-types";
+import type { FilterCommandResult, FilterState } from "@/core/filter-types";
 import { LIST_USAGE_PREFIX } from "@/core/list-usage";
 import { parseMirrorStatus } from "@/core/mirror-status";
 import type {
@@ -33,6 +34,7 @@ import type {
 } from "@/core/protocol";
 import type { CollectionsRequest, CollectionsSuccess } from "@/core/protocol/collections";
 import { isXId } from "@/core/protocol/x-id";
+import { sameValue } from "@/core/same-value";
 import type { LassoSettings, SettingsPatch } from "@/core/settings-domain";
 import type { StorageLike } from "@/core/storage-areas";
 import type { ClearLassoDataResult } from "@/core/storage-clear";
@@ -63,7 +65,10 @@ export interface DataLifecycle {
   readSettings(): Promise<LassoSettings>;
   patchSettings(patch: SettingsPatch): Promise<LassoSettings>;
   readFilter(defaultLanguages: readonly string[]): Promise<FilterState>;
-  commandFilter(command: FilterCommand, defaultLanguages: readonly string[]): Promise<FilterState>;
+  commandFilter(
+    command: FilterCommand,
+    defaultLanguages: readonly string[],
+  ): Promise<FilterCommandResult>;
   runCoach(command: CoachCommand): Promise<CoachCommandResult>;
   listCache(request: ListCacheRequest): Promise<ListCacheSuccess>;
   listUsage(request: ListUsageRequest): Promise<ListUsageSuccess>;
@@ -91,20 +96,22 @@ export function createDataLifecycle(
   const serialize = <T>(operation: () => Promise<T>): Promise<T> =>
     serializeWorkerStorage(local, operation);
   const settings = createSettingsAuthority(local, sync, createMirrorConfigId);
+  const replicaConnection = async (): Promise<CollectionReplicaConnection | null> => {
+    const current = await settings.read();
+    if (!current.convexUrl || !current.convexDeviceKey || !current.mirrorConfigId) return null;
+    return {
+      configurationId: current.mirrorConfigId,
+      url: current.convexUrl,
+      deviceKey: current.convexDeviceKey,
+    };
+  };
   const replica =
     collectionsDatabase.replica === undefined
       ? undefined
       : {
-          connection: async () => {
-            const current = await settings.read();
-            if (!current.convexUrl || !current.convexDeviceKey || !current.mirrorConfigId)
-              return null;
-            return {
-              configurationId: current.mirrorConfigId,
-              url: current.convexUrl,
-              deviceKey: current.convexDeviceKey,
-            };
-          },
+          connection: replicaConnection,
+          // A settings read can write, so the sync body must not run it beside a patch.
+          queuedConnection: () => serialize(replicaConnection),
           createRemote: collectionsDatabase.replica,
         };
   const observedXCache = createObservedXCache(local, cacheUuid);
@@ -132,13 +139,14 @@ export function createDataLifecycle(
   const commandFilter = async (
     command: FilterCommand,
     defaultLanguages: readonly string[],
-  ): Promise<FilterState> => {
+  ): Promise<FilterCommandResult> => {
     // This read is intentionally inside the shared queue. A command observes
     // every accepted predecessor, including one from another extension context.
-    const before = await readFilter(defaultLanguages);
+    const stored = (await sync.get(STORAGE_KEYS.filter))[STORAGE_KEYS.filter];
+    const before = normalizeFilterState(stored, defaultFilterState(defaultLanguages));
     const after = applyFilterCommand(before, command);
     await sync.set({ [STORAGE_KEYS.filter]: after });
-    return after;
+    return { state: after, written: !sameValue(stored, after) };
   };
   const runCoach = async (command: CoachCommand): Promise<CoachCommandResult> => {
     if (!isCoachCommand(command)) throw new Error("Invalid coach command");
@@ -166,18 +174,19 @@ export function createDataLifecycle(
     }
     const items = await local.get(null);
     const listIds = Object.entries(items)
-      .filter(
-        ([key, value]) =>
-          key.startsWith(`${prefix}:`) &&
-          typeof value === "number" &&
-          Number.isSafeInteger(value) &&
-          value >= 0,
-      )
       .map(([key, value]) => {
+        if (
+          !key.startsWith(`${prefix}:`) ||
+          typeof value !== "number" ||
+          !Number.isSafeInteger(value) ||
+          value < 0
+        ) {
+          return null;
+        }
         const encoded = key.slice(prefix.length + 1);
         try {
           const listId = decodeURIComponent(encoded);
-          return encodeURIComponent(listId) === encoded ? { listId, at: value as number } : null;
+          return encodeURIComponent(listId) === encoded ? { listId, at: value } : null;
         } catch {
           return null;
         }

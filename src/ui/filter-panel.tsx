@@ -194,7 +194,7 @@ export function FilterPanel({ store, hiddenCount, conduct }: FilterPanelProps) {
           aria-label="Preset name"
           placeholder="Name…"
           value={draftName}
-          onInput={(e) => setDraftName((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e) => setDraftName(e.currentTarget.value)}
           sx={styles.presetInput}
         />
         <Button size="sm" sx={styles.saveButton} onClick={onSave}>

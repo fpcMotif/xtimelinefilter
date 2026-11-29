@@ -1,5 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 import type { ComponentChildren } from "preact";
+import { useId } from "preact/hooks";
 
 import { cn } from "@/lib/utils";
 import { tokens } from "@/ui/tokens.stylex";
@@ -27,8 +28,25 @@ const styles = stylex.create({
     },
   },
   labelChecked: {
-    borderColor: tokens.primary,
+    borderColor: {
+      default: tokens.primary,
+      ":hover": tokens.primary,
+    },
     backgroundColor: tokens.secondary,
+  },
+  text: {
+    display: "flex",
+    minWidth: 0,
+    flexDirection: "column",
+    gap: "0.125rem",
+  },
+  title: {
+    fontWeight: "600",
+  },
+  description: {
+    color: tokens.mutedForeground,
+    fontSize: tokens.textCompact,
+    lineHeight: "1.5",
   },
   radio: {
     borderColor: tokens.faint,
@@ -63,6 +81,7 @@ export interface RadioCardProps {
   onSelect: () => void;
   /** When a string, it doubles as the input's accessible name. */
   children: ComponentChildren;
+  description?: string;
   class?: string;
   className?: string;
   sx?: stylex.StyleXStyles;
@@ -74,10 +93,12 @@ export function RadioCard({
   checked,
   onSelect,
   children,
+  description,
   class: cls,
   className,
   sx,
 }: RadioCardProps) {
+  const descriptionId = useId();
   const labelProps = stylex.props(styles.label, checked && styles.labelChecked, sx);
   const radioProps = stylex.props(styles.radio);
 
@@ -88,12 +109,22 @@ export function RadioCard({
         name={name}
         value={value}
         {...(typeof children === "string" ? { "aria-label": children } : {})}
+        {...(description ? { "aria-describedby": descriptionId } : {})}
         checked={checked}
         onChange={() => onSelect()}
         {...radioProps}
         class={radioProps.className}
       />
-      {children}
+      {description ? (
+        <span {...stylex.props(styles.text)}>
+          <span {...stylex.props(styles.title)}>{children}</span>
+          <span id={descriptionId} {...stylex.props(styles.description)}>
+            {description}
+          </span>
+        </span>
+      ) : (
+        children
+      )}
     </label>
   );
 }

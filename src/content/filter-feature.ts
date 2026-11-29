@@ -120,19 +120,22 @@ export async function installFilterFeature(deps: FilterFeatureDeps): Promise<Fil
     throw error;
   }
 
+  const mountedSurfaces = surfaces;
+  const mountedRoot = surfaceRoot;
+
   const sync = (): void => {
     // Arriving first: a bound scope's preset becomes the live selection before
     // the surfaces render it and the applier re-collapses against it.
     store.enterScope(scope());
-    surfaces!.update();
+    mountedSurfaces.update();
     applier.reapplyAll();
   };
   try {
     sync();
   } catch (error) {
-    surfaces.unmount();
+    mountedSurfaces.unmount();
     unregisterHost?.();
-    surfaceRoot.destroy();
+    mountedRoot.destroy();
     applier.restoreAll();
     applier.dispose();
     style.remove();
@@ -145,19 +148,19 @@ export async function installFilterFeature(deps: FilterFeatureDeps): Promise<Fil
     classify: (article) => applier.classify(article),
     isStubbed: (el) => applier.isStubbed(el),
     sync,
-    paletteHotkey: () => surfaces!.paletteHotkey(),
-    togglePalette: () => surfaces!.togglePalette(),
-    isPaletteOpen: () => surfaces!.isPaletteOpen(),
-    dismiss: () => surfaces!.dismiss(),
+    paletteHotkey: () => mountedSurfaces.paletteHotkey(),
+    togglePalette: () => mountedSurfaces.togglePalette(),
+    isPaletteOpen: () => mountedSurfaces.isPaletteOpen(),
+    dismiss: () => mountedSurfaces.dismiss(),
     unmount() {
       if (unmounted) return;
       unmounted = true;
-      surfaces!.unmount();
+      mountedSurfaces.unmount();
       applier.restoreAll();
       applier.dispose();
       style.remove();
       unregisterHost?.();
-      surfaceRoot!.destroy();
+      mountedRoot.destroy();
       disposeOwnedStore();
     },
   };

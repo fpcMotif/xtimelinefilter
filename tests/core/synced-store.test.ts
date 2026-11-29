@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import type { StorageLike } from "@/core/storage-areas";
 import { syncedStore } from "@/core/synced-store";
@@ -11,6 +11,17 @@ interface Shape {
 }
 const DEFAULTS: Shape = { a: 0, b: "x" };
 const KEY = "lasso:test";
+
+function isShape(value: unknown): value is Shape {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "a" in value &&
+    typeof value.a === "number" &&
+    "b" in value &&
+    typeof value.b === "string"
+  );
+}
 
 function fakeStorage(seed: Record<string, unknown> = {}): StorageLike {
   return createMemoryArea(seed);
@@ -237,7 +248,8 @@ describe("syncedStore", () => {
     const store = syncedStore<Shape>(KEY, DEFAULTS, {
       get: async () => ({}),
       set: (items) => {
-        persisted.push(items[KEY] as Shape);
+        const value = items[KEY];
+        if (isShape(value)) persisted.push(value);
         return ++calls === 1 ? firstWrite.promise : Promise.reject(new Error("W2 failed"));
       },
     });

@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import {
   createSettings,
@@ -124,10 +126,11 @@ describe("settings domain", () => {
 
   it("merges nested patches and refuses a caller-supplied Mirror id", () => {
     const base = complete();
+    const forged: object = { mirrorConfigId: "forged" };
     const merged = mergeSettings(base, {
       surfaces: { palette: true },
       pillPosition: { x: 12 },
-      ...({ mirrorConfigId: "forged" } as object),
+      ...forged,
     });
 
     expect(merged.surfaces).toEqual({ pill: true, palette: true });
@@ -415,7 +418,7 @@ describe("worker settings client", () => {
       }
       return { ok: true, settings: initial };
     });
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {
         id: "lasso-id",
@@ -429,7 +432,7 @@ describe("worker settings client", () => {
           removeListener: () => {},
         },
       },
-    } as unknown as typeof chrome;
+    });
 
     const settings = createSettings();
     const seen = vi.fn();
@@ -452,7 +455,7 @@ describe("worker settings client", () => {
     let onMessage: ((message: unknown, sender: chrome.runtime.MessageSender) => void) | undefined;
     let resolveRead!: (value: unknown) => void;
     const read = new Promise<unknown>((resolve) => (resolveRead = resolve));
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {
         id: "lasso-id",
@@ -466,7 +469,7 @@ describe("worker settings client", () => {
           removeListener: () => {},
         },
       },
-    } as unknown as typeof chrome;
+    });
     const settings = createSettings();
     const latest = { ...DEFAULT_SETTINGS, ...OFF, backend: "graphql" as const };
     settings.subscribe(() => {});
@@ -498,7 +501,7 @@ describe("worker settings client", () => {
     const initial = { ...DEFAULT_SETTINGS, ...OFF };
     const changed = { ...initial, highContrast: true };
     let calls = 0;
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {
         sendMessage: vi.fn(() =>
@@ -506,7 +509,7 @@ describe("worker settings client", () => {
         ),
         onMessage: { addListener: () => {}, removeListener: () => {} },
       },
-    } as unknown as typeof chrome;
+    });
     const settings = createSettings();
 
     const pending = settings.get();
@@ -527,7 +530,7 @@ describe("worker settings client", () => {
         ? Promise.resolve({ ok: true, settings: initial })
         : patch.promise,
     );
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {
         id: "lasso-id",
@@ -541,7 +544,7 @@ describe("worker settings client", () => {
           removeListener: () => {},
         },
       },
-    } as unknown as typeof chrome;
+    });
     const settings = createSettings();
     settings.subscribe(() => {});
     await settings.get();
@@ -571,7 +574,7 @@ describe("worker settings client", () => {
     previousChrome = globalThis.chrome;
     const removeListener = vi.fn();
     let calls = 0;
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {
         id: "lasso-id",
@@ -584,7 +587,7 @@ describe("worker settings client", () => {
         ),
         onMessage: { addListener: () => {}, removeListener },
       },
-    } as unknown as typeof chrome;
+    });
     const settings = createSettings();
     const dispose = settings.subscribe(() => {});
     const second = settings.subscribe(() => {});
@@ -601,11 +604,11 @@ describe("worker settings client", () => {
   it("uses local storage when no worker transport exists", async () => {
     previousChrome = globalThis.chrome;
     const area = createMemoryArea();
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previousChrome,
       runtime: {},
       storage: { local: area },
-    } as unknown as typeof chrome;
+    });
 
     const settings = createSettings(undefined, () => "unused");
     await expect(settings.set({ backend: "dom" })).resolves.toMatchObject({ backend: "dom" });
@@ -617,13 +620,13 @@ describe("worker settings client", () => {
     const area = createMemoryArea({
       [KEY]: { convexUrl: null, convexDeviceKey: null },
     });
-    globalThis.chrome = { ...previousChrome, runtime: {} } as typeof chrome;
+    installGlobal("chrome", { ...previousChrome, runtime: {} });
 
     const settings = createSettings(area);
     const next = await settings.set({
       convexUrl: "https://mirror.convex.cloud",
       convexDeviceKey: "mirror-key",
     });
-    expect(next.mirrorConfigId).toEqual(expect.any(String));
+    expect(typeof next.mirrorConfigId).toBe("string");
   });
 });

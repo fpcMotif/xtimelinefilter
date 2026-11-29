@@ -475,11 +475,12 @@ export const reconcileAuthor = mutation({
     // upsertOwner and activeCatalog share this transaction. The active catalog
     // must contain the Owner just returned; a violation is corruption, not a
     // valid no-op.
-    const ownedLists = (await activeCatalog(ctx)).find(
+    const ownedCatalog = (await activeCatalog(ctx)).find(
       ({ owner }) => owner._id === ownerState.id,
-    )!.lists;
+    );
+    if (ownedCatalog === undefined) throw new Error("Owner missing from active catalog");
 
-    for (const list of ownedLists) {
+    for (const list of ownedCatalog.lists) {
       await setSnapshot(ctx, {
         listId: list.listId,
         memberScreenName: args.screenName,

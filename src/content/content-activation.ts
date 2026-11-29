@@ -109,7 +109,7 @@ export function createContentActivation(deps: ContentActivationDeps) {
       if (activationState === "booting") {
         if (intent === "wake") wakeAfterCommit = true;
         if (intent === "select-mode") selectModeAfterCommit = true;
-        return boot!;
+        return boot ?? Promise.resolve(false);
       }
 
       activationState = "booting";

@@ -1,5 +1,5 @@
 import { ConvexHttpClient } from "convex/browser";
-import type { FunctionReference, FunctionReturnType } from "convex/server";
+import type { FunctionReference, FunctionReturnType, FunctionType } from "convex/server";
 
 // convex/_generated lives outside src/; this is the only Folder source file
 // that names generated Convex references.
@@ -24,6 +24,16 @@ const ASSERT_PULL: Assignable<
 void ASSERT_PUSH;
 void ASSERT_PULL;
 
+function isFunctionReference<Type extends FunctionType>(
+  value: unknown,
+): value is FunctionReference<Type> {
+  return (
+    typeof value === "string" ||
+    (typeof value === "object" && value !== null) ||
+    typeof value === "function"
+  );
+}
+
 /**
  * One Convex call may take at most this long. Well under Chrome's MV3 worker
  * lifetime, so a stalled endpoint ends the sync as "offline" instead of the
@@ -38,8 +48,15 @@ export function buildConvexFolderReplica(cfg: {
 }): CollectionReplicaRemote {
   const http = new ConvexHttpClient(cfg.url);
   const calls: ConvexReplicaCalls = {
-    mutation: (ref, args) => http.mutation(ref as FunctionReference<"mutation">, args),
-    query: (ref, args) => http.query(ref as FunctionReference<"query">, args),
+    mutation: (ref, args) => {
+      if (!isFunctionReference<"mutation">(ref))
+        throw new TypeError("Expected a mutation reference.");
+      return http.mutation(ref, args);
+    },
+    query: (ref, args) => {
+      if (!isFunctionReference<"query">(ref)) throw new TypeError("Expected a query reference.");
+      return http.query(ref, args);
+    },
   };
   return new ConvexFolderReplica(
     boundedReplicaCalls(calls, REPLICA_CALL_TIMEOUT_MS),

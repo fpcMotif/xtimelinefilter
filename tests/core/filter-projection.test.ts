@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { activeCriteriaCount, buildPaletteItems } from "@/core/filter-projection";
 import { createFilterStore } from "@/core/filter-store";
 import type { FilterState } from "@/core/filter-types";
+import { present } from "@/core/narrow";
 
 function makeState(over: Partial<FilterState> = {}): FilterState {
   return {
@@ -76,7 +77,9 @@ describe("buildPaletteItems", () => {
 
   it("each item's run mutates the store", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
-    const only = buildPaletteItems(store.state.value).find((i) => i.label === "Only · video")!;
+    const only = present(
+      buildPaletteItems(store.state.value).find((i) => i.label === "Only · video"),
+    );
     only.run(store);
     expect(store.state.value.criteria["kind:video"]).toBe("only");
   });
@@ -84,10 +87,10 @@ describe("buildPaletteItems", () => {
   it("'Show all hidden' reveals without disabling; 'Disable filter' disables", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
     const items = buildPaletteItems(store.state.value);
-    items.find((i) => i.label === "Show all hidden")!.run(store);
+    present(items.find((i) => i.label === "Show all hidden")).run(store);
     expect(store.revealed.value).toBe(true);
     expect(store.state.value.enabled).toBe(true);
-    items.find((i) => i.label === "Disable filter")!.run(store);
+    present(items.find((i) => i.label === "Disable filter")).run(store);
     expect(store.state.value.enabled).toBe(false);
   });
 
@@ -95,7 +98,7 @@ describe("buildPaletteItems", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
     store.setRevealed(true);
     const items = buildPaletteItems(store.state.value);
-    items.find((i) => i.label === "Hide all (resume filtering)")!.run(store);
+    present(items.find((i) => i.label === "Hide all (resume filtering)")).run(store);
     expect(store.revealed.value).toBe(false);
     expect(store.state.value.enabled).toBe(true); // re-hide ≠ disable
   });
@@ -103,9 +106,9 @@ describe("buildPaletteItems", () => {
   it("'Enable filter' re-enables a disabled filter", () => {
     const store = createFilterStore({ navLanguages: ["ja"] });
     store.setEnabled(false);
-    buildPaletteItems(store.state.value)
-      .find((i) => i.label === "Enable filter")!
-      .run(store);
+    present(buildPaletteItems(store.state.value).find((i) => i.label === "Enable filter")).run(
+      store,
+    );
     expect(store.state.value.enabled).toBe(true);
   });
 });

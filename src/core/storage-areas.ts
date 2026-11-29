@@ -7,12 +7,14 @@ export interface StorageLike {
 
 /** Raw chrome.storage access for the background owner, tests, and non-extension fallback. */
 export function rawSyncArea(): StorageLike {
-  return chrome.storage.sync as unknown as StorageLike;
+  const area: StorageLike = chrome.storage.sync;
+  return area;
 }
 
 /** Raw chrome.storage access for the background owner, tests, and non-extension fallback. */
 export function rawLocalArea(): StorageLike {
-  return chrome.storage.local as unknown as StorageLike;
+  const area: StorageLike = chrome.storage.local;
+  return area;
 }
 
 export function syncArea(): StorageLike {

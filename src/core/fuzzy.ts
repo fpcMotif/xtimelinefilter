@@ -2,13 +2,11 @@
 export function fuzzyScore(query: string, text: string): number | null {
   let from = 0;
   let score = 0;
-  let prev = -1;
   for (const ch of query) {
     const idx = text.indexOf(ch, from);
     if (idx === -1) return null;
-    score += idx - prev - 1;
-    prev = idx;
-    from = idx + 1;
+    score += idx - from;
+    from = idx + ch.length;
   }
   return score;
 }

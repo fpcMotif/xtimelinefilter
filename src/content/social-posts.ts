@@ -64,7 +64,8 @@ function postId(platform: SocialPlatform, href: string): { id: string; permalink
   if (!url) return null;
   const match = ID_PATTERNS[platform].exec(url.pathname);
   if (!match) return null;
-  const id = platform === "threads" ? match[2]! : match[1]!;
+  const id = platform === "threads" ? match[2] : match[1];
+  if (id === undefined) return null;
   const permalink =
     platform === "threads"
       ? `https://www.threads.com${url.pathname}`
@@ -79,9 +80,7 @@ function postLinks(root: Element, platform: SocialPlatform): HTMLAnchorElement[]
 }
 
 function textLength(root: Element): number {
-  return (
-    "innerText" in root ? String((root as HTMLElement).innerText) : (root.textContent ?? "")
-  ).trim().length;
+  return ("innerText" in root ? String(root.innerText) : (root.textContent ?? "")).trim().length;
 }
 
 /**
@@ -134,8 +133,10 @@ function uniquePosts(doc: Document, platform: SocialPlatform): SocialPost[] {
   const roots = [...byRoot.keys()];
   return roots
     .filter((root) => !roots.some((other) => other !== root && other.contains(root)))
-    .map((root) => byRoot.get(root)!)
-    .filter(Boolean);
+    .flatMap((root) => {
+      const entry = byRoot.get(root);
+      return entry ? [entry] : [];
+    });
 }
 
 function parsedForRoot(
@@ -146,14 +147,17 @@ function parsedForRoot(
   return link ? postId(platform, link.getAttribute("href") ?? link.href) : null;
 }
 
+function isElementNode(node: Node): node is Element {
+  return node.nodeType === 1;
+}
+
 function captureText(root: Element): string | undefined {
-  const clone = root.cloneNode(true) as Element;
+  const clone = root.cloneNode(true);
+  if (!isElementNode(clone)) return undefined;
   for (const node of clone.querySelectorAll("time, button, svg, [aria-hidden='true']")) {
     node.remove();
   }
-  const value = (
-    "innerText" in clone ? String((clone as HTMLElement).innerText) : (clone.textContent ?? "")
-  )
+  const value = ("innerText" in clone ? String(clone.innerText) : (clone.textContent ?? ""))
     .replace(/\s+/g, " ")
     .trim();
   return value || undefined;
@@ -288,10 +292,13 @@ function clearCursorMarker(root: Element | null): void {
   root?.removeAttribute("data-lasso-cursor");
 }
 
-function focusCursorRoot(root: Element): void {
-  const el = root as HTMLElement;
+function canFocus(el: Element): el is HTMLElement {
+  return "focus" in el && typeof el.focus === "function";
+}
+
+function focusCursorRoot(el: Element): void {
   if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-  el.focus?.({ preventScroll: true });
+  if (canFocus(el)) el.focus({ preventScroll: true });
   el.scrollIntoView?.({ block: "nearest" });
 }
 
@@ -340,7 +347,8 @@ export function createTimelineCursor(
             ? 0
             : all.length - 1
           : Math.max(0, Math.min(index + (direction === "next" ? 1 : -1), all.length - 1));
-      const next = all[nextIndex]!;
+      const next = all[nextIndex];
+      if (!next) return null;
       mark(next.root);
       focusCursorRoot(next.root);
       return next.root;

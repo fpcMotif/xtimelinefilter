@@ -26,15 +26,15 @@ export function getCurrentAccount(deps: CurrentAccountDeps = {}): Owner | null {
 /** Extract the numeric userId from the `twid` cookie (`u=<id>`, URL-encoded). */
 function parseTwid(cookie: string): string | null {
   const m = cookie.match(/(?:^|;\s*)twid=([^;]+)/);
-  if (!m) return null;
+  const encoded = m?.[1];
+  if (encoded === undefined) return null;
   let decoded: string;
   try {
-    decoded = decodeURIComponent(m[1] as string);
+    decoded = decodeURIComponent(encoded);
   } catch {
     return null;
   }
-  const idMatch = decoded.match(/u=(\d+)/);
-  return idMatch ? (idMatch[1] as string) : null;
+  return decoded.match(/u=(\d+)/)?.[1] ?? null;
 }
 
 function readProfileHref(): string | null {

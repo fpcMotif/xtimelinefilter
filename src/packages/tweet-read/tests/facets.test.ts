@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+import { FacetSelectors } from "@/content/selectors";
+import { instanceOf } from "@/core/narrow";
 
 import { facets } from "../index";
 
@@ -10,7 +13,7 @@ import { facets } from "../index";
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");
   wrap.innerHTML = `<article data-testid="tweet">${innerHTML}</article>`;
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 const text = (lang: string | null, body = "hello") =>
   `<div data-testid="tweetText"${lang ? ` lang="${lang}"` : ""}>${body}</div>`;
@@ -144,14 +147,13 @@ describe("facets", () => {
   });
 
   it("fails open on a malformed element (never throws)", () => {
-    const bad = {
-      querySelector() {
-        throw new Error("boom");
-      },
-      querySelectorAll() {
-        throw new Error("boom");
-      },
-    } as unknown as Element;
+    const bad = document.createElement("div");
+    bad.querySelector = () => {
+      throw new Error("boom");
+    };
+    bad.querySelectorAll = () => {
+      throw new Error("boom");
+    };
     let f!: ReturnType<typeof facets>;
     expect(() => {
       f = facets(bad);
@@ -185,6 +187,50 @@ describe("facets", () => {
         ),
       );
       expect(f.liked).toBe(false);
+    });
+  });
+
+  describe("lazy link facets", () => {
+    it("does not read link hosts when neither linkHosts nor hasLink is accessed", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      const spy = vi.spyOn(el, "querySelectorAll");
+      const f = facets(el);
+      expect(f.hasPhoto).toBe(false);
+      expect(spy).not.toHaveBeenCalledWith(FacetSelectors.OUTBOUND_LINK);
+    });
+
+    it("reads link hosts at most once across repeated linkHosts and hasLink reads", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      const spy = vi.spyOn(el, "querySelectorAll");
+      const f = facets(el);
+      const first = f.linkHosts;
+      const second = f.linkHosts;
+      expect(f.hasLink).toBe(true);
+      expect(first).toBe(second);
+      expect(spy.mock.calls.filter(([sel]) => sel === FacetSelectors.OUTBOUND_LINK)).toHaveLength(
+        1,
+      );
+    });
+
+    it("spreads to the same plain object shape as before", () => {
+      const el = article(
+        `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
+      );
+      expect({ ...facets(el) }).toEqual({
+        hasText: true,
+        hasPhoto: false,
+        hasVideo: false,
+        hasQuote: false,
+        hasLink: true,
+        linkHosts: ["arxiv.org"],
+        role: null,
+        lang: "en",
+        liked: false,
+      });
     });
   });
 });

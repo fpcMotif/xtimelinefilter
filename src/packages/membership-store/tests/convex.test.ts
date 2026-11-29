@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
+import { present } from "@/core/narrow";
 import {
   type ConvexCalls,
   ConvexMembershipStore,
@@ -30,6 +31,11 @@ class FakeConvex implements ConvexCalls {
     this.calls.push({ kind: "query", ref, args });
     return this.queryResults.get(ref) ?? null;
   }
+}
+
+function resultsOf(call: { args: Record<string, unknown> }): unknown[] {
+  const results = call.args.results;
+  return Array.isArray(results) ? results : [];
 }
 
 function make() {
@@ -143,11 +149,11 @@ describe("ConvexMembershipStore", () => {
     });
 
     expect(fake.calls).toHaveLength(2);
-    expect(fake.calls.map((call) => (call.args.results as unknown[]).length)).toEqual([256, 1]);
-    expect((fake.calls[0]!.args.results as Array<{ memberScreenName: string }>)[0]).toMatchObject({
+    expect(fake.calls.map((call) => resultsOf(call).length)).toEqual([256, 1]);
+    expect(resultsOf(present(fake.calls[0]))[0]).toMatchObject({
       memberScreenName: "person-0",
     });
-    expect((fake.calls[1]!.args.results as Array<{ memberScreenName: string }>)[0]).toMatchObject({
+    expect(resultsOf(present(fake.calls[1]))[0]).toMatchObject({
       memberScreenName: "person-256",
     });
   });

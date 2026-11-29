@@ -1,7 +1,9 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFilterStore } from "@/core/filter-store";
+import { instanceOf } from "@/core/narrow";
 import { FilterPanel } from "@/ui/filter-panel";
 
 function setup(hidden?: number, prepare?: (store: ReturnType<typeof createFilterStore>) => void) {
@@ -112,7 +114,7 @@ describe("FilterPanel", () => {
   it("saves a preset with the typed name via the save control", () => {
     const { store, r } = setup(0);
     const spy = vi.spyOn(store, "savePreset");
-    const input = r.getByLabelText(/preset name/i) as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, r.getByLabelText(/preset name/i));
     fireEvent.input(input, { target: { value: "Focus" } });
     fireEvent.click(r.getByRole("button", { name: /^save$/i }));
     expect(spy).toHaveBeenCalledWith("Focus");
@@ -121,7 +123,7 @@ describe("FilterPanel", () => {
   it("does not save when the preset name is empty or whitespace", () => {
     const { store, r } = setup(0);
     const spy = vi.spyOn(store, "savePreset");
-    const input = r.getByLabelText(/preset name/i) as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, r.getByLabelText(/preset name/i));
     fireEvent.input(input, { target: { value: "   " } });
     fireEvent.click(r.getByRole("button", { name: /^save$/i }));
     expect(spy).not.toHaveBeenCalled();

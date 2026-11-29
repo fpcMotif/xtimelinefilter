@@ -179,7 +179,7 @@ export function createLiveMembershipStore(
         throw new MirrorUnavailableError();
       }
       // A current null result can only come from the build catch, which records this error.
-      if (!store) throw unavailable!;
+      if (!store) throw unavailable ?? new MirrorUnavailableError();
       return operation(store);
     });
   };

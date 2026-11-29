@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { createHighContrastHosts } from "@/content/high-contrast-hosts";
 import { DEFAULT_SETTINGS, type LassoSettings, type SettingsStore } from "@/core/settings";
@@ -19,7 +19,7 @@ function fakeSettings(get = Promise.resolve(DEFAULT_SETTINGS)) {
   const settings: SettingsStore = {
     get: vi.fn(() => get),
     set: vi.fn(),
-    subscribe: vi.fn((cb) => {
+    subscribe: vi.fn((cb: (settings: LassoSettings) => void) => {
       listener = cb;
       return unsubscribe;
     }),

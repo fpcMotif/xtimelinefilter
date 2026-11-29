@@ -138,17 +138,18 @@ function install(platform: SocialPlatform): () => void {
 }
 
 function main(): void {
-  const testPlatform = (window as unknown as { __lassoTestPlatform?: SocialPlatform })
-    .__lassoTestPlatform;
-  const platform = socialPlatformForHost(location.hostname) ?? testPlatform ?? null;
+  const testPlatformValue: unknown = Reflect.get(window, "__lassoTestPlatform");
+  const testPlatform =
+    testPlatformValue === "threads" || testPlatformValue === "instagram" ? testPlatformValue : null;
+  const platform = socialPlatformForHost(location.hostname) ?? testPlatform;
   if (!platform) return;
   const dispose = install(platform);
   window.addEventListener("pagehide", dispose, { once: true });
-  (window as unknown as { __lasso?: unknown }).__lasso = {
+  Reflect.set(window, "__lasso", {
     booted: true,
     platform,
     href: location.href,
-  };
+  });
 }
 
 main();

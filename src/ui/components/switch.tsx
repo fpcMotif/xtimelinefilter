@@ -33,7 +33,7 @@ const styles = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.border,
-    backgroundColor: tokens.secondary,
+    backgroundColor: tokens.border,
     transitionProperty: "background-color, border-color",
     transitionDuration: "150ms",
     transitionTimingFunction: tokens.easeOut,
@@ -50,8 +50,8 @@ const styles = stylex.create({
     width: 16,
     height: 16,
     borderRadius: tokens.radiusFull,
-    backgroundColor: "rgba(255, 255, 255, 0.75)",
-    boxShadow: "0 1px 2px 0 rgba(0, 0, 0, 0.1)",
+    backgroundColor: "#ffffff",
+    boxShadow: "0 1px 3px 0 rgba(0, 0, 0, 0.28)",
     transitionProperty: "transform, background-color",
     transitionDuration: "200ms",
     transitionTimingFunction: tokens.easeOut,
@@ -103,7 +103,7 @@ export function Switch({
         {...(label ? { "aria-label": label } : {})}
         {...(describedBy ? { "aria-describedby": describedBy } : {})}
         checked={checked}
-        onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)}
+        onChange={(e) => onChange(e.currentTarget.checked)}
         {...inputProps}
         class={inputProps.className}
       />

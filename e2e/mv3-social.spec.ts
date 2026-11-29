@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { chromium, expect, test, type BrowserContext } from "@playwright/test";
+import { chromium, expect, test, type BrowserContext } from "flashwright/test";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const EXTENSION = resolve(ROOT, "dist");
@@ -29,20 +29,23 @@ test("MV3 injects Threads content and persists a keyboard save", async () => {
 
     const options = await context.newPage();
     await options.goto(`${extensionOrigin}/src/options/index.html`);
-    const folder = await options.evaluate(async () => {
-      const begin = await chrome.runtime.sendMessage({
+    const folder: unknown = await options.evaluate(async () => {
+      const begin: unknown = await chrome.runtime.sendMessage({
         type: "lasso:collections",
         operation: "begin",
       });
-      return chrome.runtime.sendMessage({
+      const token: unknown =
+        typeof begin === "object" && begin !== null ? Reflect.get(begin, "token") : null;
+      const created: unknown = await chrome.runtime.sendMessage({
         type: "lasso:collections",
         operation: "create-folder",
         name: "Reading",
-        token: begin.token,
+        token,
       });
+      return created;
     });
     expect(folder).toMatchObject({ ok: true, folder: { name: "Reading" } });
-    const folderId = folder.folder.folderId;
+    const folderId = folderIdOf(folder);
     await options.close();
 
     const page = await context.newPage();
@@ -66,6 +69,15 @@ test("MV3 injects Threads content and persists a keyboard save", async () => {
   }
 });
 
+function folderIdOf(reply: unknown): string {
+  const folder: unknown =
+    typeof reply === "object" && reply !== null ? Reflect.get(reply, "folder") : null;
+  const folderId: unknown =
+    typeof folder === "object" && folder !== null ? Reflect.get(folder, "folderId") : null;
+  if (typeof folderId !== "string") throw new Error("create-folder reply has no folderId");
+  return folderId;
+}
+
 async function optionsForRead(
   context: BrowserContext,
   extensionOrigin: string,
@@ -74,17 +86,16 @@ async function optionsForRead(
   const options = await context.newPage();
   try {
     await options.goto(`${extensionOrigin}/src/options/index.html`);
-    return await options.evaluate(
-      async (id) =>
-        chrome.runtime.sendMessage({
-          type: "lasso:collections",
-          operation: "read-folder-page",
-          folderId: id,
-          limit: 10,
-          cursor: null,
-        }),
-      folderId,
-    );
+    return await options.evaluate(async (id) => {
+      const page: unknown = await chrome.runtime.sendMessage({
+        type: "lasso:collections",
+        operation: "read-folder-page",
+        folderId: id,
+        limit: 10,
+        cursor: null,
+      });
+      return page;
+    }, folderId);
   } finally {
     await options.close();
   }

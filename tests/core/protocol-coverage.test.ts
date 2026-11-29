@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import {
   isClearDataRequest,
@@ -42,7 +44,7 @@ const originalChrome = globalThis.chrome;
 
 const installRuntime = (response: unknown) => {
   const sendMessage = vi.fn().mockResolvedValue(response);
-  globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage } });
   return sendMessage;
 };
 const settingsRequest = (patch: object) =>
@@ -79,9 +81,9 @@ describe("tab protocol failures", () => {
       installRuntime(response);
       await expect(requestLassoDataClear()).rejects.toThrow("Invalid clear-data response");
     }
-    globalThis.chrome = {
+    installGlobal("chrome", {
       runtime: { sendMessage: vi.fn().mockRejectedValue(new Error("lastError: no receiver")) },
-    } as unknown as typeof chrome;
+    });
     await expect(requestLassoDataClear()).rejects.toThrow("lastError: no receiver");
   });
 });
@@ -178,9 +180,10 @@ describe("coach request wrapper", () => {
         response && "error" in response ? "denied" : "Invalid coach response",
       );
     }
-    await expect(
-      requestCoach({ kind: "try-show-tip", tip: "unit", max: 4 } as never),
-    ).rejects.toThrow("Invalid coach command");
+    const malformed: unknown = Reflect.apply(requestCoach, undefined, [
+      { kind: "try-show-tip", tip: "unit", max: 4 },
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid coach command");
   });
 });
 
@@ -204,9 +207,13 @@ describe("filter request wrapper", () => {
       operation: "read",
       defaultLanguages: ["en"],
     });
-    sendMessage.mockResolvedValueOnce({ ok: true, state });
+    sendMessage.mockResolvedValueOnce({ ok: true, state, written: false });
     await expect(requestFilterCommand({ type: "set-enabled", on: false }, ["en"])).resolves.toEqual(
-      state,
+      { state, written: false },
+    );
+    sendMessage.mockResolvedValueOnce({ ok: true, state });
+    await expect(requestFilterCommand({ type: "set-enabled", on: false }, ["en"])).rejects.toThrow(
+      "Invalid filter response",
     );
     for (const response of [
       null,
@@ -223,9 +230,11 @@ describe("filter request wrapper", () => {
     await expect(requestFilterRead(Array(65).fill("en"))).rejects.toThrow(
       "Invalid filter defaults",
     );
-    await expect(
-      requestFilterCommand({ type: "cycle", id: "bad" } as never, ["en"]),
-    ).rejects.toThrow("Invalid filter command");
+    const malformed: unknown = Reflect.apply(requestFilterCommand, undefined, [
+      { type: "cycle", id: "bad" },
+      ["en"],
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid filter command");
   });
 });
 
@@ -340,9 +349,10 @@ describe("GraphQL catalog protocol", () => {
     ]) {
       expect(isGraphqlCatalogRequest(request)).toBe(false);
     }
-    await expect(
-      requestGraphqlCatalog({ type: "lasso:graphql-catalog", operation: "commit" } as never),
-    ).rejects.toThrow("Invalid GraphQL catalog request");
+    const malformed: unknown = Reflect.apply(requestGraphqlCatalog, undefined, [
+      { type: "lasso:graphql-catalog", operation: "commit" },
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid GraphQL catalog request");
     installRuntime({ ok: true, token });
     await expect(
       requestGraphqlCatalog({ type: "lasso:graphql-catalog", operation: "begin" }),
@@ -449,9 +459,10 @@ describe("list cache and usage protocol", () => {
     await expect(
       requestListCache({ type: "lasso:list-cache", operation: "read", owner }),
     ).rejects.toThrow("Invalid list cache response");
-    await expect(
-      requestListCache({ type: "lasso:list-cache", operation: "read" } as never),
-    ).rejects.toThrow("Invalid list cache request");
+    const malformed: unknown = Reflect.apply(requestListCache, undefined, [
+      { type: "lasso:list-cache", operation: "read" },
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid list cache request");
   });
 
   it("guards usage requests and validates both response modes", async () => {
@@ -513,9 +524,10 @@ describe("list cache and usage protocol", () => {
         }),
       ).rejects.toThrow(response && "error" in response ? "denied" : "Invalid list usage response");
     }
-    await expect(
-      requestListUsage({ type: "lasso:list-usage", operation: "record" } as never),
-    ).rejects.toThrow("Invalid list usage request");
+    const malformed: unknown = Reflect.apply(requestListUsage, undefined, [
+      { type: "lasso:list-usage", operation: "record" },
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid list usage request");
   });
 });
 
@@ -570,17 +582,18 @@ describe("mirror status protocol", () => {
         response && "error" in response ? "denied" : "Invalid mirror status response",
       );
     }
-    await expect(
-      requestMirrorStatus({ type: "lasso:mirror-status", operation: "report" } as never),
-    ).rejects.toThrow("Invalid mirror status request");
+    const malformed: unknown = Reflect.apply(requestMirrorStatus, undefined, [
+      { type: "lasso:mirror-status", operation: "report" },
+    ]);
+    await expect(malformed).rejects.toThrow("Invalid mirror status request");
   });
 });
 
 describe("Chrome transport failures", () => {
   it("propagates Chrome lastError rejections from every request wrapper", async () => {
-    globalThis.chrome = {
+    installGlobal("chrome", {
       runtime: { sendMessage: vi.fn().mockRejectedValue(new Error("lastError: no receiver")) },
-    } as unknown as typeof chrome;
+    });
     const requests = [
       requestCoach({ kind: "is-onboarded" }),
       requestFilterRead(["en"]),

@@ -20,6 +20,14 @@ export type GraphqlCatalogResponse =
   | { ok: false; error: string };
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+const isCatalogEntry = (
+  value: unknown,
+): value is { catalog: GraphqlOperationCatalog; fetchedAt: number } =>
+  record(value) &&
+  isGraphqlCatalog(value.catalog) &&
+  typeof value.fetchedAt === "number" &&
+  Number.isSafeInteger(value.fetchedAt) &&
+  value.fetchedAt >= 0;
 export function isGraphqlCatalogRequest(msg: unknown): msg is GraphqlCatalogRequest {
   if (!record(msg) || msg.type !== "lasso:graphql-catalog") return false;
   if (msg.operation === "read" || msg.operation === "begin") return Object.keys(msg).length === 2;
@@ -34,7 +42,7 @@ export async function requestGraphqlCatalog(
   request: GraphqlCatalogRequest,
 ): Promise<GraphqlCatalogResponse> {
   if (!isGraphqlCatalogRequest(request)) throw new Error("Invalid GraphQL catalog request");
-  const response = await chrome.runtime.sendMessage(request);
+  const response: unknown = await chrome.runtime.sendMessage(request);
   if (!record(response) || typeof response.ok !== "boolean")
     throw new Error("Invalid GraphQL catalog response");
   if (!response.ok) {
@@ -46,17 +54,7 @@ export async function requestGraphqlCatalog(
     return { ok: true, token: response.token };
   }
   const entry = response.entry;
-  if (
-    entry !== null &&
-    (!record(entry) ||
-      !isGraphqlCatalog(entry.catalog) ||
-      typeof entry.fetchedAt !== "number" ||
-      !Number.isSafeInteger(entry.fetchedAt) ||
-      entry.fetchedAt < 0)
-  )
-    throw new Error("Invalid GraphQL catalog response");
-  return {
-    ok: true,
-    entry: entry as { catalog: GraphqlOperationCatalog; fetchedAt: number } | null,
-  };
+  if (entry === null) return { ok: true, entry: null };
+  if (!isCatalogEntry(entry)) throw new Error("Invalid GraphQL catalog response");
+  return { ok: true, entry };
 }

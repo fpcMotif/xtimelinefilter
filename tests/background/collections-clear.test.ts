@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import {
@@ -9,10 +10,10 @@ import {
   type DatabaseDestroyer,
 } from "@/background/data-lifecycle/collections";
 import type { CacheObservation } from "@/core/cache-observation";
-import type { CollectionsRequest } from "@/core/protocol/collections";
+import type { CollectionsRequest, CollectionsSuccess } from "@/core/protocol/collections";
 import { COLLECTIONS_DATABASE, LOCAL_STORAGE_KEYS, STORAGE_KEYS } from "@/core/storage-keys";
-import { FOLDERS_DB_NAME } from "@/packages/folders";
-import type { CollectionStore, PostCapture } from "@/packages/folders/types";
+import { createCollectionStore, FOLDERS_DB_NAME } from "@/packages/folders";
+import type { CollectionStore, Folder, PostCapture } from "@/packages/folders/types";
 
 import { createMemoryArea } from "../helpers/chrome-fake";
 
@@ -25,22 +26,31 @@ const capture = (statusId: string): PostCapture => ({
   media: [],
 });
 
+const tokenOf = (response: CollectionsSuccess): CacheObservation => {
+  if ("token" in response) return response.token;
+  throw new TypeError("expected a token response");
+};
+
+const folderOf = (response: CollectionsSuccess): Folder => {
+  if ("folder" in response) return response.folder;
+  throw new TypeError("expected a folder response");
+};
+
+const inertStore = async (overrides: Partial<CollectionStore> = {}): Promise<CollectionStore> =>
+  Object.assign(await createCollectionStore({}), overrides);
+
 function build(options: { destroy?: DatabaseDestroyer; open?: CollectionStoreFactory } = {}) {
   const local = createMemoryArea();
   const indexedDB = new IDBFactory();
   const open: CollectionStoreFactory =
-    options.open ??
-    (async () => {
-      const { createCollectionStore } = await import("@/packages/folders");
-      return createCollectionStore({ indexedDB, keyRange: IDBKeyRange });
-    });
+    options.open ?? (() => createCollectionStore({ indexedDB, keyRange: IDBKeyRange }));
   const lifecycle = createDataLifecycle(local, createMemoryArea(), () => "mirror-id", {
     open,
     destroy: options.destroy ?? (async () => true),
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
   const token = async (): Promise<CacheObservation> =>
-    ((await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation }).token;
+    tokenOf(await run({ type: TYPE, operation: "begin" }));
   return { local, lifecycle, run, token };
 }
 
@@ -49,7 +59,7 @@ describe("declared names this ticket registers", () => {
     // An exhaustive comparison, not spot checks: a key added to STORAGE_KEYS
     // later fails here until it is named, so nothing can be registered without
     // somebody deciding whether Clear should sweep it.
-    expect(Object.entries(STORAGE_KEYS).toSorted()).toEqual(
+    expect(Object.entries(STORAGE_KEYS).toSorted()).toEqual<unknown>(
       [
         ["lists", "lasso:lists"],
         ["listUsage", "lasso:list-usage"],
@@ -114,13 +124,11 @@ describe("Privacy Clear destroys the collections database", () => {
   it("closes the open connection before deleting, and reopens empty afterwards", async () => {
     let closed = 0;
     let opens = 0;
-    const store = {
+    const store = await inertStore({
       close: () => {
         closed += 1;
       },
-      countFolders: async () => 0,
-      countSavedPosts: async () => 0,
-    } as unknown as CollectionStore;
+    });
     const w = build({
       open: async () => {
         opens += 1;
@@ -145,7 +153,7 @@ describe("Privacy Clear destroys the collections database", () => {
     const w = build({
       open: async () => {
         opens += 1;
-        return {} as CollectionStore;
+        return inertStore();
       },
     });
     await expect(w.lifecycle.clear()).resolves.toMatchObject({ localCleared: true });
@@ -154,14 +162,12 @@ describe("Privacy Clear destroys the collections database", () => {
 
   it("still clears when the store that was open cannot be closed", async () => {
     const w = build({
-      open: async () =>
-        ({
+      open: () =>
+        inertStore({
           close: () => {
             throw new Error("already gone");
           },
-          countFolders: async () => 0,
-          countSavedPosts: async () => 0,
-        }) as unknown as CollectionStore,
+        }),
     });
     await w.run({ type: TYPE, operation: "counts" });
     await expect(w.lifecycle.clear()).resolves.toMatchObject({ localCleared: true });
@@ -209,17 +215,16 @@ describe("Privacy Clear destroys the collections database", () => {
       },
     });
     const run = (request: CollectionsRequest) => lifecycle.collections(request);
-    const token = async () =>
-      ((await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation }).token;
+    const token = async () => tokenOf(await run({ type: TYPE, operation: "begin" }));
 
-    const folder = (
-      (await run({
+    const folder = folderOf(
+      await run({
         type: TYPE,
         operation: "create-folder",
         name: "Research",
         token: await token(),
-      })) as { folder: { folderId: string } }
-    ).folder;
+      }),
+    );
     await run({
       type: TYPE,
       operation: "save-post",
@@ -259,7 +264,7 @@ describe("a write begun before Clear does not land after it", () => {
     // A write begun AFTER the clear is ordinary work and succeeds.
     await expect(
       w.run({ type: TYPE, operation: "create-folder", name: "Research", token: await w.token() }),
-    ).resolves.toMatchObject({ folder: expect.objectContaining({ name: "Research" }) });
+    ).resolves.toMatchObject({ folder: { name: "Research" } });
   });
 });
 

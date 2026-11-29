@@ -1,4 +1,4 @@
-import { defineConfig } from "@playwright/test";
+import { defineConfig } from "flashwright/test";
 
 export default defineConfig({
   testDir: "./e2e",

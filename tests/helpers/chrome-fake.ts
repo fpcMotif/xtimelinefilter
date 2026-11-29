@@ -31,8 +31,14 @@ interface OnChangedFake {
   removeListener?(l: StorageChangeListener): void;
 }
 
-function chromeStorage(): { onChanged: unknown } {
-  return (globalThis as unknown as { chrome: { storage: { onChanged: unknown } } }).chrome.storage;
+function chromeStorage(): object {
+  const root: unknown = Reflect.get(globalThis, "chrome");
+  if (typeof root !== "object" || root === null) throw new TypeError("chrome is not installed");
+  const storage: unknown = Reflect.get(root, "storage");
+  if (typeof storage !== "object" || storage === null) {
+    throw new TypeError("chrome.storage is not installed");
+  }
+  return storage;
 }
 
 /**
@@ -44,18 +50,19 @@ export function installOnChanged(): {
   restore: () => void;
 } {
   const storage = chromeStorage();
-  const prev = storage.onChanged;
+  const prev: unknown = Reflect.get(storage, "onChanged");
   const listeners = new Set<StorageChangeListener>();
-  storage.onChanged = {
+  const fake = {
     addListener: (l: StorageChangeListener) => listeners.add(l),
     removeListener: (l: StorageChangeListener) => listeners.delete(l),
   } satisfies OnChangedFake;
+  Reflect.set(storage, "onChanged", fake);
   return {
     emit: (key, newValue, area = "sync", oldValue) => {
       for (const l of listeners) l({ [key]: { oldValue, newValue } }, area);
     },
     restore: () => {
-      storage.onChanged = prev;
+      Reflect.set(storage, "onChanged", prev);
     },
   };
 }
@@ -63,9 +70,9 @@ export function installOnChanged(): {
 /** Swaps chrome.storage.onChanged for a caller-supplied fake (edge-case control), returning a restore fn. */
 export function stubOnChanged(impl: Partial<OnChangedFake>): () => void {
   const storage = chromeStorage();
-  const prev = storage.onChanged;
-  storage.onChanged = impl;
+  const prev: unknown = Reflect.get(storage, "onChanged");
+  Reflect.set(storage, "onChanged", impl);
   return () => {
-    storage.onChanged = prev;
+    Reflect.set(storage, "onChanged", prev);
   };
 }

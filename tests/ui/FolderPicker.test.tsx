@@ -1,7 +1,9 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createFolderPickerController, type FolderSource } from "@/core/folder-picker-controller";
+import { present, instanceOf } from "@/core/narrow";
 import type { Folder, PostCapture } from "@/packages/folders/types";
 import { FolderPicker } from "@/ui/FolderPicker";
 
@@ -43,7 +45,7 @@ async function setup(
   const onEffect = vi.fn();
   const onCancel = vi.fn();
   const result = render(<FolderPicker picker={picker} onEffect={onEffect} onCancel={onCancel} />);
-  const input = () => result.container.querySelector("input") as HTMLInputElement;
+  const input = () => instanceOf(HTMLInputElement, result.container.querySelector("input"));
   const optionsText = () =>
     [...result.container.querySelectorAll('[role="option"]')].map(
       (element) => element.querySelector("span")?.textContent,
@@ -63,7 +65,7 @@ describe("FolderPicker", () => {
 
   it("routes a click choice through the guarded picker effect", async () => {
     const screen = await setup();
-    fireEvent.click(screen.container.querySelector('[role="option"]')!);
+    fireEvent.click(present(screen.container.querySelector('[role="option"]')));
     expect(screen.onEffect).toHaveBeenCalledWith({
       type: "chosen",
       folderId: "fld_a",
@@ -71,13 +73,13 @@ describe("FolderPicker", () => {
       capture: CAPTURE,
     });
     // The choice is already consumed — a second click answers nothing.
-    fireEvent.click(screen.container.querySelector('[role="option"]')!);
+    fireEvent.click(present(screen.container.querySelector('[role="option"]')));
     expect(screen.onEffect).toHaveBeenCalledOnce();
   });
 
   it("keeps pointer down focus-only but accepts click row activation", async () => {
     const screen = await setup();
-    const option = screen.container.querySelector('[role="option"]')!;
+    const option = present(screen.container.querySelector('[role="option"]'));
     fireEvent.mouseDown(option);
     expect(screen.onEffect).not.toHaveBeenCalled();
     fireEvent.click(option);
@@ -86,7 +88,7 @@ describe("FolderPicker", () => {
 
   it("accepts Enter and Space on a row, and stops them at the picker", async () => {
     const screen = await setup();
-    const option = screen.container.querySelector('[role="option"]')!;
+    const option = present(screen.container.querySelector('[role="option"]'));
     const pageKeydown = vi.fn();
     document.addEventListener("keydown", pageKeydown);
     try {
@@ -99,7 +101,7 @@ describe("FolderPicker", () => {
     expect(pageKeydown).toHaveBeenCalledTimes(1);
 
     const space = await setup();
-    fireEvent.keyDown(space.container.querySelector('[role="option"]')!, { key: " " });
+    fireEvent.keyDown(present(space.container.querySelector('[role="option"]')), { key: " " });
     expect(space.onEffect).toHaveBeenCalledTimes(1);
   });
 
@@ -107,9 +109,13 @@ describe("FolderPicker", () => {
     const screen = await setup();
     const input = screen.input();
     fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[1]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[1]?.id,
+    );
     fireEvent.keyDown(input, { key: "ArrowUp" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0]?.id);
+    expect(input.getAttribute("aria-activedescendant")).toBe<unknown>(
+      screen.getAllByRole("option")[0]?.id,
+    );
     fireEvent.keyDown(input, { key: "Enter" });
     expect(screen.onEffect).toHaveBeenCalledWith(expect.objectContaining({ folderId: "fld_a" }));
   });
@@ -133,7 +139,7 @@ describe("FolderPicker", () => {
     fireEvent.keyDown(screen.input(), { key: "Tab" });
     expect(screen.onEffect).not.toHaveBeenCalled();
     const act = vi.spyOn(screen.picker, "act").mockReturnValueOnce(null);
-    fireEvent.click(screen.container.querySelector('[role="option"]')!);
+    fireEvent.click(present(screen.container.querySelector('[role="option"]')));
     expect(screen.onEffect).not.toHaveBeenCalled();
     act.mockRestore();
 

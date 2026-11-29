@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import { createListUsage, createWorkerListUsagePort, type ListUsage } from "@/core/list-usage";
 import * as protocol from "@/core/protocol";
@@ -17,7 +19,7 @@ describe("createListUsage", () => {
       request.operation === "recent" ? { ok: true, listIds: ["2", "1"] } : { ok: true },
     );
     const previous = globalThis.chrome;
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
     try {
       const port = createWorkerListUsagePort();
 

@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import { readSavedSummary } from "@/core/collections-summary";
 import * as collectionsProtocol from "@/core/protocol/collections";
 
+const originalChrome = globalThis.chrome;
+
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", originalChrome);
 });
 
 describe("readSavedSummary — the popup's entire collections grant (ADR-0013)", () => {
@@ -13,7 +17,7 @@ describe("readSavedSummary — the popup's entire collections grant (ADR-0013)",
       expect(message).toEqual({ type: "lasso:collections", operation: "counts" });
       return { ok: true, counts: { folders: 3, savedPosts: 12 } };
     });
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     await expect(readSavedSummary()).resolves.toEqual({ folders: 3, savedPosts: 12 });
     expect(sendMessage).toHaveBeenCalledOnce();
@@ -21,19 +25,19 @@ describe("readSavedSummary — the popup's entire collections grant (ADR-0013)",
 
   it("fails soft to null when the worker answers ok:false", async () => {
     const sendMessage = vi.fn(async () => ({ ok: false, error: "Folders unavailable" }));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
 
     await expect(readSavedSummary()).resolves.toBeNull();
   });
 
   it("fails soft to null when the transport throws before returning a promise", async () => {
-    globalThis.chrome = {
+    installGlobal("chrome", {
       runtime: {
         sendMessage: () => {
           throw new Error("Extension context invalidated");
         },
       },
-    } as unknown as typeof chrome;
+    });
 
     await expect(readSavedSummary()).resolves.toBeNull();
   });
@@ -44,7 +48,8 @@ describe("readSavedSummary — the popup's entire collections grant (ADR-0013)",
     // reader's own defensive narrowing.
     vi.spyOn(collectionsProtocol, "requestCollections").mockResolvedValueOnce({
       ok: true,
-    } as never);
+      count: 1,
+    });
 
     await expect(readSavedSummary()).resolves.toBeNull();
   });

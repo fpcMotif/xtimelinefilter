@@ -20,7 +20,7 @@ const styles = stylex.create({
   },
   groupLabel: {
     color: tokens.faint,
-    width: "3rem",
+    width: "4.75rem",
     flexShrink: 0,
     fontSize: "10px",
     fontWeight: "700",

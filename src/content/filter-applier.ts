@@ -1,6 +1,7 @@
 import { effect } from "@preact/signals-core";
 
 import { FilterAttributes } from "@/content/filter-attributes";
+import { outermostTweet } from "@/content/outermost-tweet";
 import { FacetSelectors, Selectors } from "@/content/selectors";
 import { activeCriteriaCount } from "@/core/filter-projection";
 import type { FilterStore } from "@/core/filter-store";
@@ -22,6 +23,8 @@ interface CellIdentityState {
   stubbedFor?: ArticleIdentity;
   shownFor?: ArticleIdentity;
 }
+
+const isElementNode = (node: Node): node is Element => node.nodeType === 1;
 
 const identityOf = (article: Element): ArticleIdentity => tweetRead.identity(article) ?? article;
 
@@ -111,8 +114,10 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
     cell.prepend(stub);
   }
 
-  function classify(article: Element): void {
+  function classify(reported: Element): void {
     try {
+      // A quoted post nests a second tweet article. The host owns the cell's verdict.
+      const article = outermostTweet(reported) ?? reported;
       const cell = article.closest(Selectors.CELL);
       if (!cell) return;
       if (!inScope() || !store.state.value.enabled || store.revealed.value) {
@@ -143,7 +148,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
       } else restore(cell);
     } catch {
       // fail-open: never hide a post we couldn't process
-      const cell = article.closest?.(Selectors.CELL);
+      const cell = reported.closest?.(Selectors.CELL);
       if (cell) restore(cell);
     }
   }
@@ -166,8 +171,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   // The compact-mode flag is a page-level CSS hook (filter-feature.ts hides the
   // stub when present), so it lives on an ancestor of every cell: documentElement
   // in prod (root === document) or the scan root itself in tests.
-  const compactFlagHost: Element | null =
-    "documentElement" in root ? (root as Document).documentElement : (root as Element);
+  const compactFlagHost: Element | null = "documentElement" in root ? root.documentElement : root;
 
   // React to filter changes: chip cycle, language toggle, master enable, the
   // compact-mode toggle, and the transient "show all" reveal (read each signal so
@@ -192,8 +196,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   //      button node (a `childList` add); watching both is a superset that is correct
   //      either way (design §B2). This is X's own action, never a Filter command —
   //      it stays OUT of the conductor/undo (design §B3).
-  const observeTarget: Element | null =
-    "documentElement" in root ? (root as Document).body : (root as Element);
+  const observeTarget: Element | null = "documentElement" in root ? root.body : root;
   const hydrationObserver = new MutationObserver((mutations) => {
     const state = store.state.peek();
     if (!inScope() || !state.enabled || store.revealed.peek() || activeCriteriaCount(state) === 0)
@@ -201,7 +204,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
     const touched = new Set<Element>();
     for (const m of mutations) {
       if (m.type === "attributes") {
-        const article = (m.target as Element).closest(Selectors.TWEET);
+        const article = isElementNode(m.target) ? m.target.closest(Selectors.TWEET) : null;
         if (article) touched.add(article);
         continue;
       }

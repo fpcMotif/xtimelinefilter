@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { NullMembershipStore } from "@/packages/membership-store";
 import {
@@ -35,24 +35,31 @@ const refs: MembershipApiRefs = {
   catalog: "ref.catalog",
 };
 
+function field(x: unknown, key: string): unknown {
+  return typeof x === "object" && x !== null ? Reflect.get(x, key) : undefined;
+}
+
 function isMembershipHit(x: unknown): x is MembershipHit {
-  const h = x as MembershipHit;
   return (
-    typeof h?.listId === "string" &&
-    typeof h?.ownerUserId === "string" &&
-    typeof h?.present === "boolean" &&
-    typeof h?.lastSeenAt === "number"
+    typeof field(x, "listId") === "string" &&
+    typeof field(x, "ownerUserId") === "string" &&
+    typeof field(x, "present") === "boolean" &&
+    typeof field(x, "lastSeenAt") === "number"
   );
 }
 
 function isOwnerCatalog(x: unknown): x is OwnerCatalog {
-  const g = x as OwnerCatalog;
+  const catalogOwner = field(x, "owner");
+  const lists = field(x, "lists");
+  const lastReconciledAt = field(x, "lastReconciledAt");
   return (
-    typeof g?.owner?.userId === "string" &&
-    typeof g?.owner?.screenName === "string" &&
-    Array.isArray(g?.lists) &&
-    g.lists.every((l) => typeof l?.id === "string" && typeof l?.name === "string") &&
-    (g.lastReconciledAt === undefined || typeof g.lastReconciledAt === "number")
+    typeof field(catalogOwner, "userId") === "string" &&
+    typeof field(catalogOwner, "screenName") === "string" &&
+    Array.isArray(lists) &&
+    lists.every(
+      (l) => typeof field(l, "id") === "string" && typeof field(l, "name") === "string",
+    ) &&
+    (lastReconciledAt === undefined || typeof lastReconciledAt === "number")
   );
 }
 
@@ -143,7 +150,7 @@ describe("the contract has teeth", () => {
     async reconcileAuthor() {},
     async replaceCatalog() {},
     observe(_subject, emit) {
-      emit({ catalog: [{ owner: { userId: 1 } }] as unknown as OwnerCatalog[], memberships: [] });
+      Reflect.apply(emit, undefined, [{ catalog: [{ owner: { userId: 1 } }], memberships: [] }]);
       return () => {};
     },
   };

@@ -12,7 +12,7 @@ const SURFACE_COPY: Record<keyof LassoSettings["surfaces"], string> = {
   pill: "Floating pill",
   palette: "Command palette",
 };
-const SURFACES = Object.keys(SURFACE_COPY) as Array<keyof LassoSettings["surfaces"]>;
+const SURFACES: Array<keyof LassoSettings["surfaces"]> = ["pill", "palette"];
 
 const styles = stylex.create({
   colGap2_5: {
@@ -34,6 +34,12 @@ const styles = stylex.create({
     paddingTop: "0.625rem",
     paddingBottom: "0.625rem",
     fontSize: tokens.textSm,
+    cursor: "pointer",
+    transitionProperty: "border-color",
+    transitionDuration: "150ms",
+    ":hover": {
+      borderColor: tokens.faint,
+    },
   },
   hotkeyWrap: {
     marginTop: "0.25rem",
@@ -117,14 +123,14 @@ export function SurfaceOptions({
   return (
     <div {...stylex.props(styles.colGap2_5)}>
       {SURFACES.map((surface) => (
-        <div key={surface} {...stylex.props(styles.surfaceCard)}>
+        <label key={surface} {...stylex.props(styles.surfaceCard)}>
           {SURFACE_COPY[surface]}
           <Switch
             label={SURFACE_COPY[surface]}
             checked={settings.surfaces[surface]}
             onChange={(on) => onPatch({ surfaces: { [surface]: on } })}
           />
-        </div>
+        </label>
       ))}
       <div {...stylex.props(styles.hotkeyWrap)}>
         <span {...stylex.props(styles.hotkeyLabel)}>Palette hotkey</span>
@@ -134,7 +140,7 @@ export function SurfaceOptions({
           value={hotkeyDraft}
           aria-invalid={!!hotkeyError}
           aria-describedby={hotkeyError ? "palette-hotkey-error" : undefined}
-          onChange={(e) => changeHotkey((e.currentTarget as HTMLInputElement).value)}
+          onChange={(e) => changeHotkey(e.currentTarget.value)}
         />
         {hotkeyError && (
           <p id="palette-hotkey-error" role="alert" {...stylex.props(styles.errorText)}>
@@ -168,7 +174,7 @@ export function PresetManager({ store }: { store: FilterStore }) {
           aria-label="New preset name"
           placeholder="Save the current selection as…"
           value={draftName}
-          onInput={(e) => setDraftName((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e) => setDraftName(e.currentTarget.value)}
           sx={styles.flex1}
         />
         <Button

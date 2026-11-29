@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { ListCache } from "@/core/list-cache";
+import { present } from "@/core/narrow";
 import { createPickerController } from "@/core/picker-controller";
 import type {
   CompleteCatalogSnapshot,
@@ -21,15 +22,11 @@ function cache(cached: XList[] | null, fresh: XList[] = cached ?? []): ListCache
 }
 
 function mirror(overrides: Partial<MembershipStore> = {}): MembershipStore {
-  const result = {
+  return {
     async recordAssign() {},
     async reconcileAuthor() {},
     async replaceCatalog() {},
-    ...overrides,
-  } as MembershipStore;
-  result.observe =
-    overrides.observe ??
-    ((_subject, emit) => {
+    observe: (_subject, emit) => {
       let active = true;
       queueMicrotask(() => {
         if (active) {
@@ -42,8 +39,9 @@ function mirror(overrides: Partial<MembershipStore> = {}): MembershipStore {
       return () => {
         active = false;
       };
-    });
-  return result;
+    },
+    ...overrides,
+  };
 }
 
 describe("PickerController catalog seam", () => {
@@ -357,13 +355,9 @@ describe("PickerController catalog seam", () => {
     });
     await picker.open([{ screenName: "jane" }]);
     picker.act({ type: "select-scope", scope: { kind: "all" } });
-    const rendered = picker.view.value.flat.find((row) => row.key === "1:200:F1")!;
-    (rendered as { access: { kind: "writable"; freshness: "live" } }).access = {
-      kind: "writable",
-      freshness: "live",
-    };
-    (rendered.list as XList).id = ACTIVE_LIST.id;
-    (rendered.list as XList).name = "Forged active List";
+    const rendered = present(picker.view.value.flat.find((row) => row.key === "1:200:F1"));
+    Object.assign(rendered, { access: { kind: "writable", freshness: "live" } });
+    Object.assign(rendered.list, { id: ACTIVE_LIST.id, name: "Forged active List" });
 
     expect(picker.act({ type: "choose", rowKey: rendered.key })).toBeNull();
   });
@@ -374,9 +368,8 @@ describe("PickerController catalog seam", () => {
       currentOwner: () => ACTIVE,
     });
     await picker.open([{ screenName: "jane" }]);
-    const rendered = picker.view.value.flat[0]!;
-    (rendered.list as XList).id = "FORGED";
-    (rendered.list as XList).name = "Forged";
+    const rendered = present(picker.view.value.flat[0]);
+    Object.assign(rendered.list, { id: "FORGED", name: "Forged" });
 
     expect(picker.act({ type: "choose", rowKey: rendered.key })).toMatchObject({
       type: "chosen",
@@ -563,7 +556,7 @@ describe("PickerController catalog seam", () => {
       membershipStore: mirror({ observe: () => dispose }),
     });
     await picker.open([{ screenName: "jane" }]);
-    const rowKey = picker.view.value.flat[0]!.key;
+    const rowKey = present(picker.view.value.flat[0]).key;
     const stopView = picker.view.subscribe(() => {});
 
     picker.act({ type: "close" });
@@ -602,7 +595,7 @@ describe("PickerController catalog seam", () => {
       membershipStore: mirror(),
     });
     await picker.open([{ screenName: "jane" }]);
-    const staleKey = picker.view.value.flat[0]!.key;
+    const staleKey = present(picker.view.value.flat[0]).key;
     owner = FOREIGN;
 
     expect(picker.act({ type: "choose", rowKey: staleKey })).toBeNull();

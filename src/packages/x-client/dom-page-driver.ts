@@ -8,8 +8,12 @@ import { XApiError, type XList } from "./types";
 // entry — the boundary gate forbids tests from importing a package's lib/.
 export type { PageDriver } from "./lib/page-driver";
 
-const click = (el: Element): void => (el as HTMLElement).click();
-const textOf = (el: Element): string => el.textContent as string;
+const isHtmlElement = (el: Element): el is HTMLElement =>
+  "click" in el && typeof el.click === "function";
+const click = (el: Element): void => {
+  if (isHtmlElement(el)) el.click();
+};
+const textOf = (el: Element): string => el.textContent;
 const MENU = '[role="menu"]';
 const MENUITEM = '[role="menuitem"]';
 const DIALOG = '[role="dialog"]';
@@ -51,12 +55,12 @@ export function createDomPageDriver(opts: DomPageDriverOptions): PageDriver {
     }
   }
 
-  function rows(): HTMLElement[] {
+  function rows(): Element[] {
     if (!activeDialog?.isConnected) return [];
-    return [...activeDialog.querySelectorAll(MENUITEM)] as HTMLElement[];
+    return [...activeDialog.querySelectorAll(MENUITEM)];
   }
 
-  function rowHasName(row: HTMLElement, name: string): boolean {
+  function rowHasName(row: Element, name: string): boolean {
     const visibleName = name.trim();
     return (
       textOf(row).trim() === visibleName ||
@@ -64,7 +68,7 @@ export function createDomPageDriver(opts: DomPageDriverOptions): PageDriver {
     );
   }
 
-  function rowListIds(row: HTMLElement): ReadonlySet<string> {
+  function rowListIds(row: Element): ReadonlySet<string> {
     const ids = new Set<string>();
     for (const element of [row, ...row.querySelectorAll("*")]) {
       const dataId = element.getAttribute("data-list-id")?.trim();
@@ -83,10 +87,11 @@ export function createDomPageDriver(opts: DomPageDriverOptions): PageDriver {
     return ids;
   }
 
-  function rowFor(list: XList): HTMLElement {
+  function rowFor(list: XList): Element {
     const available = rows();
     const byId = available.filter((row) => rowListIds(row).has(list.id));
-    if (byId.length === 1) return byId[0]!;
+    const onlyById = byId[0];
+    if (byId.length === 1 && onlyById) return onlyById;
     if (byId.length > 1) {
       throw new XApiError(
         "unknown",
@@ -110,18 +115,15 @@ export function createDomPageDriver(opts: DomPageDriverOptions): PageDriver {
     return new Set(doc.querySelectorAll(selector));
   }
 
-  function surfaceSnapshot(selector: string): ReadonlyMap<Element, Element> {
+  function surfaceSnapshot(selector: string): ReadonlyMap<Element, Node> {
     return new Map(
-      [...doc.querySelectorAll(selector)].map((surface) => [
-        surface,
-        surface.cloneNode(true) as Element,
-      ]),
+      [...doc.querySelectorAll(selector)].map((surface) => [surface, surface.cloneNode(true)]),
     );
   }
 
   function waitForChanged(
     selector: string,
-    existing: ReadonlyMap<Element, Element>,
+    existing: ReadonlyMap<Element, Node>,
   ): Promise<Element> {
     const changed = (): Element | undefined =>
       [...doc.querySelectorAll(selector)].find((candidate) => {
@@ -266,7 +268,13 @@ export function createDomPageDriver(opts: DomPageDriverOptions): PageDriver {
     async isChecked(list: XList) {
       const row = rowFor(list);
       const box = row.querySelector(CHECKBOX);
-      if (box?.matches('input[type="checkbox"]')) return (box as HTMLInputElement).checked;
+      if (
+        box?.matches('input[type="checkbox"]') &&
+        "checked" in box &&
+        typeof box.checked === "boolean"
+      ) {
+        return box.checked;
+      }
       const ariaChecked =
         box?.getAttribute("aria-checked") ??
         row.getAttribute("aria-checked") ??

@@ -1,24 +1,46 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { beforeEach, describe, expect, it } from "vitest";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import { defaultCollectionStore } from "@/background/data-lifecycle/collections";
 import { canHandleMessage } from "@/background/message-policy";
 import type { SenderCapability } from "@/background/message-sender";
 import type { CacheObservation } from "@/core/cache-observation";
+import { present } from "@/core/narrow";
 import {
   COLLECTIONS_OPERATIONS,
   MAX_LIVE_FOLDERS,
   type CollectionsOperation,
   type CollectionsRequest,
+  type CollectionsSuccess,
 } from "@/core/protocol/collections";
 import { createCollectionStore } from "@/packages/folders";
-import type { CollectionStore, PostCapture } from "@/packages/folders/types";
+import type { CollectionStore, Folder, PostCapture } from "@/packages/folders/types";
 
 import { createMemoryArea } from "../helpers/chrome-fake";
 
 const TYPE = "lasso:collections";
 const STATUS = "1234567890";
+
+const tokenOf = (response: CollectionsSuccess): CacheObservation => {
+  if ("token" in response) return response.token;
+  throw new TypeError("expected a token response");
+};
+
+const folderOf = (response: CollectionsSuccess): Folder => {
+  if ("folder" in response) return response.folder;
+  throw new TypeError("expected a folder response");
+};
+
+const folderReply = (response: CollectionsSuccess): { folder: Folder } => ({
+  folder: folderOf(response),
+});
+
+const foldersOf = (response: CollectionsSuccess): Folder[] => {
+  if ("folders" in response) return response.folders;
+  throw new TypeError("expected a folders response");
+};
 
 const capture = (statusId: string): PostCapture => ({
   statusId,
@@ -87,6 +109,7 @@ const VALID_BY_OPERATION: Record<CollectionsOperation, CollectionsRequest> = {
   "list-bookmark-evidence": { type: TYPE, operation: "list-bookmark-evidence", statusId: STATUS },
   "count-folder": { type: TYPE, operation: "count-folder", folderId: FOLDER },
   "count-folder-shared": { type: TYPE, operation: "count-folder-shared", folderId: FOLDER },
+  "count-folders": { type: TYPE, operation: "count-folders" },
   counts: { type: TYPE, operation: "counts" },
   "save-to-default-folder": {
     type: TYPE,
@@ -118,8 +141,7 @@ function worker(store?: CollectionStore) {
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
   const token = async (): Promise<CacheObservation> => {
-    const result = await run({ type: TYPE, operation: "begin" });
-    return (result as { token: CacheObservation }).token;
+    return tokenOf(await run({ type: TYPE, operation: "begin" }));
   };
   return { local, lifecycle, run, token };
 }
@@ -148,7 +170,7 @@ describe("collections sender capabilities", () => {
     // omission.
     for (const capability of SURFACES) {
       for (const operation of COLLECTIONS_OPERATIONS) {
-        const expected = (ALLOWED[capability] as CollectionsOperation[]).includes(operation);
+        const expected = present(ALLOWED[capability]).includes(operation);
         expect(
           canHandleMessage(capability, { type: TYPE, operation }),
           `${capability} → ${operation}`,
@@ -184,12 +206,14 @@ describe("worker collections authority", () => {
   });
 
   it("creates, lists, renames, reorders and soft-deletes a folder", async () => {
-    const created = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Research",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const created = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Research",
+        token: await w.token(),
+      }),
+    );
 
     await w.run({
       type: TYPE,
@@ -198,8 +222,10 @@ describe("worker collections authority", () => {
       name: "Design",
       token: await w.token(),
     });
-    expect(await w.run({ type: TYPE, operation: "list-folders", includeDeleted: false })).toEqual({
-      folders: [expect.objectContaining({ name: "Design" })],
+    expect(
+      await w.run({ type: TYPE, operation: "list-folders", includeDeleted: false }),
+    ).toMatchObject({
+      folders: [{ name: "Design" }],
     });
 
     await w.run({
@@ -213,33 +239,29 @@ describe("worker collections authority", () => {
       folders: [],
     });
     expect(
-      (
-        (await w.run({ type: TYPE, operation: "list-folders", includeDeleted: true })) as {
-          folders: unknown[];
-        }
-      ).folders,
+      foldersOf(await w.run({ type: TYPE, operation: "list-folders", includeDeleted: true })),
     ).toHaveLength(1);
   });
 
   it("survives deleting one of two Folders holding the same post, under either disposition", async () => {
     for (const disposition of ["keep-posts", "delete-orphaned-posts"] as const) {
       const w2 = worker();
-      const a = (
-        (await w2.run({
+      const a = folderOf(
+        await w2.run({
           type: TYPE,
           operation: "create-folder",
           name: "A",
           token: await w2.token(),
-        })) as { folder: { folderId: string } }
-      ).folder;
-      const b = (
-        (await w2.run({
+        }),
+      );
+      const b = folderOf(
+        await w2.run({
           type: TYPE,
           operation: "create-folder",
           name: "B",
           token: await w2.token(),
-        })) as { folder: { folderId: string } }
-      ).folder;
+        }),
+      );
       await w2.run({
         type: TYPE,
         operation: "save-post",
@@ -293,18 +315,22 @@ describe("worker collections authority", () => {
   });
 
   it("cannot produce a second Saved Post for one status id", async () => {
-    const a = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "A",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
-    const b = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "B",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const a = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "A",
+        token: await w.token(),
+      }),
+    );
+    const b = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "B",
+        token: await w.token(),
+      }),
+    );
 
     const save = async (folderId: string) =>
       w.run({
@@ -334,22 +360,20 @@ describe("worker collections authority", () => {
     expect(await w.run({ type: TYPE, operation: "counts" })).toEqual({
       counts: { folders: 2, savedPosts: 1 },
     });
-    expect(
-      (
-        (await w.run({ type: TYPE, operation: "folders-holding", statusId: STATUS })) as {
-          folderIds: string[];
-        }
-      ).folderIds.toSorted(),
-    ).toEqual([a.folder.folderId, b.folder.folderId].toSorted());
+    const holding = await w.run({ type: TYPE, operation: "folders-holding", statusId: STATUS });
+    if (!("folderIds" in holding)) throw new TypeError("expected a folderIds response");
+    expect(holding.folderIds.toSorted()).toEqual([a.folder.folderId, b.folder.folderId].toSorted());
   });
 
   it("answers unsavable for a capture with no durable identity, storing nothing", async () => {
-    const folder = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "A",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const folder = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "A",
+        token: await w.token(),
+      }),
+    );
     expect(
       await w.run({
         type: TYPE,
@@ -365,14 +389,14 @@ describe("worker collections authority", () => {
   });
 
   it("carries a post's note, tags, evidence and page reads end to end", async () => {
-    const folder = (
-      (await w.run({
+    const folder = folderOf(
+      await w.run({
         type: TYPE,
         operation: "create-folder",
         name: "A",
         token: await w.token(),
-      })) as { folder: { folderId: string } }
-    ).folder;
+      }),
+    );
     await w.run({
       type: TYPE,
       operation: "save-post",
@@ -404,8 +428,10 @@ describe("worker collections authority", () => {
       token: await w.token(),
     });
 
-    expect(await w.run({ type: TYPE, operation: "get-saved-post", statusId: STATUS })).toEqual({
-      post: expect.objectContaining({ note: "why", tags: ["ml"] }),
+    expect(
+      await w.run({ type: TYPE, operation: "get-saved-post", statusId: STATUS }),
+    ).toMatchObject({
+      post: { note: "why", tags: ["ml"] },
     });
     expect(
       await w.run({ type: TYPE, operation: "list-bookmark-evidence", statusId: STATUS }),
@@ -423,8 +449,8 @@ describe("worker collections authority", () => {
         limit: 10,
         cursor: null,
       }),
-    ).toEqual({
-      page: { posts: [expect.objectContaining({ statusId: STATUS })], nextCursor: null },
+    ).toMatchObject({
+      page: { posts: [{ statusId: STATUS }], nextCursor: null },
     });
 
     await w.run({
@@ -457,40 +483,65 @@ describe("worker collections authority", () => {
   });
 
   it("count-folder answers just the cheap count, with no shared field at all", async () => {
-    const folder = (
-      (await w.run({
+    const folder = folderOf(
+      await w.run({
         type: TYPE,
         operation: "create-folder",
         name: "A",
         token: await w.token(),
-      })) as { folder: { folderId: string } }
-    ).folder;
+      }),
+    );
     expect(
       await w.run({ type: TYPE, operation: "count-folder", folderId: folder.folderId }),
     ).toEqual({ count: 0 });
   });
 
-  it("count-folder-shared counts how many of a Folder's posts another live Folder also holds", async () => {
-    const a = (
-      (await w.run({
+  it("count-folders answers every live Folder's count in one response", async () => {
+    const a = folderOf(
+      await w.run({
         type: TYPE,
         operation: "create-folder",
         name: "A",
         token: await w.token(),
-      })) as {
-        folder: { folderId: string };
-      }
-    ).folder;
-    const b = (
-      (await w.run({
+      }),
+    );
+    const b = folderOf(
+      await w.run({
         type: TYPE,
         operation: "create-folder",
         name: "B",
         token: await w.token(),
-      })) as {
-        folder: { folderId: string };
-      }
-    ).folder;
+      }),
+    );
+    await w.run({
+      type: TYPE,
+      operation: "save-post",
+      folderId: a.folderId,
+      capture: capture(STATUS),
+      token: await w.token(),
+    });
+    expect(await w.run({ type: TYPE, operation: "count-folders" })).toEqual({
+      folderCounts: { [a.folderId]: 1, [b.folderId]: 0 },
+    });
+  });
+
+  it("count-folder-shared counts how many of a Folder's posts another live Folder also holds", async () => {
+    const a = folderOf(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "A",
+        token: await w.token(),
+      }),
+    );
+    const b = folderOf(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "B",
+        token: await w.token(),
+      }),
+    );
     const save = async (folderId: string, statusId: string) =>
       w.run({
         type: TYPE,
@@ -532,7 +583,7 @@ describe("worker collections authority", () => {
         name: "at the cap",
         token: await capped.token(),
       }),
-    ).resolves.toMatchObject({ folder: expect.objectContaining({ name: "at the cap" }) });
+    ).resolves.toMatchObject({ folder: { name: "at the cap" } });
 
     // … and the next is refused.
     await expect(
@@ -545,15 +596,13 @@ describe("worker collections authority", () => {
     ).rejects.toThrow(`at most ${MAX_LIVE_FOLDERS} folders`);
 
     // A soft-deleted folder frees a slot, because the cap counts live ones.
-    const folders = (
-      (await capped.run({ type: TYPE, operation: "list-folders", includeDeleted: false })) as {
-        folders: { folderId: string }[];
-      }
-    ).folders;
+    const folders = foldersOf(
+      await capped.run({ type: TYPE, operation: "list-folders", includeDeleted: false }),
+    );
     await capped.run({
       type: TYPE,
       operation: "delete-folder",
-      folderId: folders[0]!.folderId,
+      folderId: present(folders[0]).folderId,
       disposition: "keep-posts",
       token: await capped.token(),
     });
@@ -564,7 +613,7 @@ describe("worker collections authority", () => {
         name: "room again",
         token: await capped.token(),
       }),
-    ).resolves.toMatchObject({ folder: expect.objectContaining({ name: "room again" }) });
+    ).resolves.toMatchObject({ folder: { name: "room again" } });
   });
 
   it("refuses a write whose token belongs to a rotated epoch", async () => {
@@ -604,9 +653,7 @@ describe("worker collections authority", () => {
     await expect(broken.collections({ type: TYPE, operation: "counts" })).rejects.toThrow(
       "could not be opened",
     );
-    const begun = (await broken.collections({ type: TYPE, operation: "begin" })) as {
-      token: CacheObservation;
-    };
+    const begun = { token: tokenOf(await broken.collections({ type: TYPE, operation: "begin" })) };
     await expect(
       broken.collections({
         type: TYPE,
@@ -623,20 +670,19 @@ describe("worker collections authority", () => {
     });
     // `begin` only touches the observation clock, so it still answers — every
     // other operation must fail rather than pretend.
-    await expect(broken.collections({ type: TYPE, operation: "begin" })).resolves.toMatchObject({
-      token: expect.anything(),
-    });
+    const begin = await broken.collections({ type: TYPE, operation: "begin" });
+    expect(tokenOf(begin)).toBeDefined();
 
     for (const operation of COLLECTIONS_OPERATIONS) {
       if (operation === "begin") continue;
-      const request = { ...VALID_BY_OPERATION[operation] } as CollectionsRequest;
-      if ("token" in request) {
-        (request as { token: CacheObservation }).token = (
-          (await broken.collections({ type: TYPE, operation: "begin" })) as {
-            token: CacheObservation;
-          }
-        ).token;
-      }
+      const base = VALID_BY_OPERATION[operation];
+      const request: CollectionsRequest =
+        "token" in base
+          ? {
+              ...base,
+              token: tokenOf(await broken.collections({ type: TYPE, operation: "begin" })),
+            }
+          : base;
       await expect(broken.collections(request), operation).rejects.toThrow("could not be opened");
     }
   });
@@ -684,14 +730,14 @@ describe("Folders survive the worker", () => {
       keyRange: IDBKeyRange,
     });
     const before = worker(store);
-    const folder = (
-      (await before.run({
+    const folder = folderOf(
+      await before.run({
         type: TYPE,
         operation: "create-folder",
         name: "Research",
         token: await before.token(),
-      })) as { folder: { folderId: string } }
-    ).folder;
+      }),
+    );
     await before.run({
       type: TYPE,
       operation: "save-post",
@@ -703,7 +749,7 @@ describe("Folders survive the worker", () => {
     const after = worker(store);
     expect(
       await after.run({ type: TYPE, operation: "list-folders", includeDeleted: false }),
-    ).toEqual({ folders: [expect.objectContaining({ name: "Research" })] });
+    ).toMatchObject({ folders: [{ name: "Research" }] });
     expect(await after.run({ type: TYPE, operation: "counts" })).toEqual({
       counts: { folders: 1, savedPosts: 1 },
     });
@@ -714,14 +760,14 @@ describe("collections writes share the worker's serialized queue", () => {
   it("observes interleaved collections and settings work in submission order", async () => {
     const w = worker();
     const order: string[] = [];
-    const folder = (
-      (await w.run({
+    const folder = folderOf(
+      await w.run({
         type: TYPE,
         operation: "create-folder",
         name: "A",
         token: await w.token(),
-      })) as { folder: { folderId: string } }
-    ).folder;
+      }),
+    );
 
     await Promise.all([
       w

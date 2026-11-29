@@ -74,7 +74,7 @@ export function mountTweetOverlay(
   }
 
   return () => {
-    render(null, mount!);
+    if (mount) render(null, mount);
     unregisterHost?.();
     host.remove();
     /* v8 ignore next -- previousPosition is always a string when positionedAvatar is true. */

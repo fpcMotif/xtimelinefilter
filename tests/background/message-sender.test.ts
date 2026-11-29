@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import {
   createMessageSenderClassifier,
@@ -42,6 +42,34 @@ describe("createMessageSenderClassifier", () => {
     expect(
       classify({ id: "lasso-id", url: "chrome-extension://lasso-id/src/popup/index.html" }),
     ).toBe("popup");
+  });
+
+  it.each(["#folders", "?from=popup", "?a=1#b", "#:~:text=Activation"])(
+    "keeps the Options and popup routes when the page URL carries %s",
+    (suffix) => {
+      expect(
+        classify({
+          id: "lasso-id",
+          url: `chrome-extension://lasso-id/src/options/index.html${suffix}`,
+        }),
+      ).toBe("options");
+      expect(
+        classify({
+          id: "lasso-id",
+          url: `chrome-extension://lasso-id/src/popup/index.html${suffix}`,
+        }),
+      ).toBe("popup");
+    },
+  );
+
+  it("rejects a route path that only starts like Options or comes from another origin", () => {
+    expect(
+      classify({ id: "lasso-id", url: "chrome-extension://lasso-id/src/options/index.htmlx#a" }),
+    ).toBe("unknown");
+    expect(
+      classify({ id: "lasso-id", url: "chrome-extension://other-id/src/options/index.html?a" }),
+    ).toBe("unknown");
+    expect(classify({ id: "lasso-id", url: "not a url" })).toBe("unknown");
   });
 
   it("rejects lookalike extension routes and missing or foreign extension ids", () => {

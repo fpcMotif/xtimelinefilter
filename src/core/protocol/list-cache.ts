@@ -54,6 +54,10 @@ const list = (value: unknown): value is XList =>
   (!has(value, "isPrivate") || typeof value.isPrivate === "boolean");
 const lists = (value: unknown): value is XList[] =>
   Array.isArray(value) && value.length <= 1000 && value.every(list);
+const isCatalogs = (value: unknown): value is Array<{ owner: Owner; lists: XList[] }> =>
+  Array.isArray(value) &&
+  value.length <= 32 &&
+  value.every((row) => record(row) && owner(row.owner) && lists(row.lists));
 export function isListCacheRequest(msg: unknown): msg is ListCacheRequest {
   if (!record(msg) || msg.type !== "lasso:list-cache") return false;
   if (msg.operation === "all") return Object.keys(msg).length === 2;
@@ -83,13 +87,8 @@ export async function requestListCache(request: ListCacheRequest): Promise<ListC
   if (!isListCacheRequest(request)) throw new Error("Invalid list cache request");
   const response = success(await chrome.runtime.sendMessage(request));
   if (request.operation === "all") {
-    if (
-      !Array.isArray(response.catalogs) ||
-      response.catalogs.length > 32 ||
-      !response.catalogs.every((row) => record(row) && owner(row.owner) && lists(row.lists))
-    )
-      throw new Error("Invalid list cache response");
-    return { ok: true, catalogs: response.catalogs as Array<{ owner: Owner; lists: XList[] }> };
+    if (!isCatalogs(response.catalogs)) throw new Error("Invalid list cache response");
+    return { ok: true, catalogs: response.catalogs };
   }
   if (request.operation === "begin") {
     if (!isCacheObservation(response.token)) throw new Error("Invalid list cache response");

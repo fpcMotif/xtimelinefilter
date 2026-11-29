@@ -4,6 +4,7 @@ import {
   GRAPHQL_OPERATION_NAMES,
   isGraphqlQueryId,
   type GraphqlOperationCatalog,
+  type GraphqlOperationDescriptor,
   type GraphqlOperationName,
 } from "./graphql-contract";
 
@@ -119,7 +120,8 @@ function readString(text: string, start: number): [string, number] | null {
   if (quote !== '"' && quote !== "'" && quote !== "`") return null;
   let out = "";
   for (let at = start + 1; at < text.length; at += 1) {
-    const char = text[at]!;
+    const char = text[at];
+    if (char === undefined) return null;
     if (char === quote) return [out, at + 1];
     if (char === "\\") {
       const next = text[at + 1];
@@ -135,7 +137,8 @@ function readString(text: string, start: number): [string, number] | null {
 function readRegex(text: string, start: number): number | null {
   let inClass = false;
   for (let at = start + 1; at < text.length; at += 1) {
-    const char = text[at]!;
+    const char = text[at];
+    if (char === undefined) return null;
     if (char === "\\") {
       at += 1;
       continue;
@@ -212,8 +215,22 @@ function parseLooseValue(text: string, at: number): [LooseValue, number] | null 
 const isRecord = (value: LooseValue | undefined): value is LooseRecord =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+const isOperationName = (value: LooseValue | undefined): value is GraphqlOperationName =>
+  GRAPHQL_OPERATION_NAMES.some((name) => name === value);
+
 const stringSet = (value: LooseValue | undefined): Set<string> | null =>
   Array.isArray(value) && value.every((item) => typeof item === "string") ? new Set(value) : null;
+
+const buildCatalog = (
+  descriptorFor: (op: GraphqlOperationName) => GraphqlOperationDescriptor | null,
+): GraphqlOperationCatalog | null => {
+  const ListAddMember = descriptorFor("ListAddMember");
+  const ListRemoveMember = descriptorFor("ListRemoveMember");
+  const UserByScreenName = descriptorFor("UserByScreenName");
+  return ListAddMember && ListRemoveMember && UserByScreenName
+    ? { ListAddMember, ListRemoveMember, UserByScreenName }
+    : null;
+};
 
 const sameNames = (left: Iterable<string>, right: Iterable<string>): boolean => {
   const a = new Set(left);
@@ -284,7 +301,7 @@ function operationMetadata(text: string): ParsedMetadata {
         // Ambiguous object-expression division may fall back; scanning a statement block must not
         // mistake the next regex literal for an export assignment.
         regexAllowed = true;
-      } else if (!/\s/.test(text[at]!)) {
+      } else if (!/\s/.test(text[at] ?? "")) {
         regexAllowed = true;
       }
       continue;
@@ -296,7 +313,7 @@ function operationMetadata(text: string): ParsedMetadata {
     const queryId = record.queryId;
     const operationType = record.operationType;
     const metadata = record.metadata;
-    if (!GRAPHQL_OPERATION_NAMES.includes(op as GraphqlOperationName)) {
+    if (!isOperationName(op)) {
       at = parsed[1] - 1;
       continue;
     }
@@ -305,13 +322,14 @@ function operationMetadata(text: string): ParsedMetadata {
       isRecord(metadata) && Object.hasOwn(metadata, "fieldToggles")
         ? stringSet(metadata.fieldToggles)
         : new Set<string>();
-    const name = op as GraphqlOperationName;
+    const name = op;
+    const expectedType = EXPECTED_OPERATION_TYPES[name];
     if (
       !isGraphqlQueryId(queryId) ||
       !isRecord(metadata) ||
       !features ||
       !fieldToggles ||
-      operationType !== EXPECTED_OPERATION_TYPES[name]
+      operationType !== expectedType
     ) {
       invalid = true;
       at = parsed[1] - 1;
@@ -319,7 +337,7 @@ function operationMetadata(text: string): ParsedMetadata {
     }
     const descriptor: OperationMetadata = {
       queryId,
-      operationType: operationType as OperationType,
+      operationType: expectedType,
       features,
       fieldToggles,
     };
@@ -358,14 +376,20 @@ export function createGraphqlCatalogResolver(
   };
   const parseChunkMap = (body: string): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const match of body.matchAll(MAP_PAIR)) out[String(Number(match[1]))] = match[2]!;
+    for (const match of body.matchAll(MAP_PAIR)) {
+      const value = match[2];
+      if (value !== undefined) out[String(Number(match[1]))] = value;
+    }
     return out;
   };
   const candidateChunkUrls = (html: string): string[] => {
     const match = CHUNK_MAP.exec(html);
     if (!match) return [];
-    const names = parseChunkMap(match[2]!);
-    const hashes = parseChunkMap(match[3]!);
+    const namesBody = match[2];
+    const hashesBody = match[3];
+    if (namesBody === undefined || hashesBody === undefined) return [];
+    const names = parseChunkMap(namesBody);
+    const hashes = parseChunkMap(hashesBody);
     const candidates = Object.entries(names).filter(([, name]) => chunkPattern.test(name));
     // oxlint-disable-next-line unicorn/no-array-sort -- fresh array; Chrome 106 lacks toSorted().
     candidates.sort(
@@ -378,8 +402,7 @@ export function createGraphqlCatalogResolver(
   const compatibleCatalog = (
     metadata: ParsedMetadata["descriptors"],
   ): GraphqlOperationCatalog | null => {
-    const catalog = {} as GraphqlOperationCatalog;
-    for (const op of GRAPHQL_OPERATION_NAMES) {
+    return buildCatalog((op) => {
       const candidate = metadata[op];
       const fallback = deps.fallback[op];
       if (
@@ -390,16 +413,14 @@ export function createGraphqlCatalogResolver(
       ) {
         return null;
       }
-      catalog[op] = { ...fallback, queryId: candidate.queryId };
-    }
-    return catalog;
+      return { ...fallback, queryId: candidate.queryId };
+    });
   };
   /** Cached IDs may survive, but this build's fallback owns all boolean values. */
   const compatibleCachedCatalog = (
     cached: GraphqlOperationCatalog,
   ): GraphqlOperationCatalog | null => {
-    const catalog = {} as GraphqlOperationCatalog;
-    for (const op of GRAPHQL_OPERATION_NAMES) {
+    return buildCatalog((op) => {
       const descriptor = cached[op];
       const fallback = deps.fallback[op];
       if (
@@ -412,9 +433,8 @@ export function createGraphqlCatalogResolver(
       ) {
         return null;
       }
-      catalog[op] = { ...fallback, queryId: descriptor.queryId };
-    }
-    return catalog;
+      return { ...fallback, queryId: descriptor.queryId };
+    });
   };
   const scrape = async (): Promise<GraphqlOperationCatalog> => {
     const html = await fetchText(homeUrl);
@@ -459,7 +479,7 @@ export function createGraphqlCatalogResolver(
         const age = cached ? now() - cached.fetchedAt : null;
         if (cached && typeof age === "number" && Number.isFinite(age) && age >= 0 && age < ttl) {
           const compatible = compatibleCachedCatalog(cached.catalog);
-          if (compatible) return (memo = compatible);
+          if (compatible) return (memo ??= compatible);
         }
       } catch {
         // Broken storage is an empty cache.

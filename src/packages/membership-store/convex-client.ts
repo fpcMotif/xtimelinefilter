@@ -1,5 +1,5 @@
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import type { FunctionReference, FunctionReturnType } from "convex/server";
+import type { FunctionReference, FunctionReturnType, FunctionType } from "convex/server";
 
 // convex/_generated lives outside src/ (own tsconfig); the api refs stay opaque
 // to ConvexMembershipStore, so this glue file is the only src/ → convex/ import.
@@ -15,9 +15,9 @@ import type { MembershipStore } from "./types";
 import type { MembershipHit } from "./types";
 
 /**
- * Compile-time bridge restoring the generated-type boundary the seam's result
- * casts (convex.ts) would otherwise erase: if a membership query's backend
- * validator drifts from the shape the store casts to, the matching assertion
+ * Compile-time bridge to the generated types, which the seam's runtime guards
+ * (convex.ts) check only at run time: if a membership query's backend
+ * validator drifts from the shape the store reads, the matching assertion
  * stops resolving to `true` and the build fails — so convex/ stays the single
  * source of truth for these wire types (ADR-0009), with zero runtime cost.
  */
@@ -35,6 +35,16 @@ void ASSERT_CATALOG;
 
 const IDLE_CLOSE_MS = 30_000;
 
+function isFunctionReference<Type extends FunctionType>(
+  value: unknown,
+): value is FunctionReference<Type> {
+  return (
+    typeof value === "string" ||
+    (typeof value === "object" && value !== null) ||
+    typeof value === "function"
+  );
+}
+
 /**
  * Builds the real Mirror over a Convex HTTP client. HTTP (not the reactive
  * WebSocket) is deliberate for the record/reconcile path: no persistent
@@ -48,8 +58,15 @@ export function buildConvexMembershipStore(cfg: {
 }): MembershipStore {
   const http = new ConvexHttpClient(cfg.url);
   const calls: ConvexCalls = {
-    mutation: (ref, args) => http.mutation(ref as FunctionReference<"mutation">, args),
-    query: (ref, args) => http.query(ref as FunctionReference<"query">, args),
+    mutation: (ref, args) => {
+      if (!isFunctionReference<"mutation">(ref))
+        throw new TypeError("Expected a mutation reference.");
+      return http.mutation(ref, args);
+    },
+    query: (ref, args) => {
+      if (!isFunctionReference<"query">(ref)) throw new TypeError("Expected a query reference.");
+      return http.query(ref, args);
+    },
   };
   let shared: ConvexClient | null = null;
   let observers = 0;

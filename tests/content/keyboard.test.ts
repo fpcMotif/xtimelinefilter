@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import {
   canonicalCombo,
@@ -143,15 +143,18 @@ describe("installKeyboardLayer", () => {
 
   it("falls back to event.target when composedPath is unavailable", () => {
     const run = vi.fn();
-    let handler: ((event: KeyboardEvent) => void) | undefined;
-    const doc = {
-      addEventListener: vi.fn((_type, cb) => {
-        handler = cb as (event: KeyboardEvent) => void;
-      }),
-      removeEventListener: vi.fn(),
-    } as unknown as Document;
+    const holder: { handler?: EventListenerOrEventListenerObject } = {};
+    const doc = document.implementation.createHTMLDocument("");
+    vi.spyOn(doc, "addEventListener").mockImplementation(
+      (_type: string, cb: EventListenerOrEventListenerObject | null) => {
+        if (cb) holder.handler = cb;
+      },
+    );
+    vi.spyOn(doc, "removeEventListener").mockImplementation(() => {});
     dispose = installKeyboardLayer({ keymap, run, doc });
-    handler?.({
+    const handler = holder.handler;
+    if (typeof handler !== "function") throw new TypeError("keydown listener was not registered");
+    const eventWithoutComposedPath: unknown = {
       key: "s",
       altKey: false,
       ctrlKey: false,
@@ -160,7 +163,8 @@ describe("installKeyboardLayer", () => {
       target: document.body,
       preventDefault: vi.fn(),
       stopImmediatePropagation: vi.fn(),
-    } as unknown as KeyboardEvent);
+    };
+    Reflect.apply(handler, undefined, [eventWithoutComposedPath]);
     expect(run).toHaveBeenCalledWith("toggle-select");
   });
 
@@ -168,7 +172,7 @@ describe("installKeyboardLayer", () => {
     const run = vi.fn();
     dispose = installKeyboardLayer({ keymap, run, doc: document });
     const e = new KeyboardEvent("keydown", { key: "x", cancelable: true });
-    (e as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG] = true;
+    Reflect.set(e, SYNTHETIC_EVENT_FLAG, true);
     document.dispatchEvent(e);
     expect(run).not.toHaveBeenCalled(); // synthetic → not user input for this layer
   });

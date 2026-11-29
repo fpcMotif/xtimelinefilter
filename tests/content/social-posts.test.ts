@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { createSocialPostAdapter, socialPlatformForHost } from "@/content/social-posts";
 import { createTimelineCursor } from "@/content/social-posts";
+import { present } from "@/core/narrow";
 
 function mount(markup: string): void {
   document.body.innerHTML = markup;
@@ -37,7 +38,7 @@ describe("social post adapters", () => {
     const adapter = createSocialPostAdapter("threads");
     const post = adapter.posts(document)[0];
     expect(post?.key).toBe("threads:AbC-123");
-    expect(adapter.capture(post!.root)).toMatchObject({
+    expect(adapter.capture(present(post).root)).toMatchObject({
       statusId: "threads:AbC-123",
       permalink: "https://www.threads.com/@alice/post/AbC-123",
       author: { screenName: "alice" },
@@ -59,7 +60,7 @@ describe("social post adapters", () => {
       "instagram:CODE_1",
       "instagram:REEL_2",
     ]);
-    expect(adapter.capture(adapter.posts(document)[1]!.root)).toMatchObject({
+    expect(adapter.capture(present(adapter.posts(document)[1]).root)).toMatchObject({
       statusId: "instagram:REEL_2",
       media: [{ kind: "video", url: "https://cdn.example/poster.jpg" }],
     });
@@ -86,7 +87,7 @@ describe("social post adapters", () => {
     const adapter = createSocialPostAdapter("threads");
     const post = adapter.posts(document)[0];
     expect(post?.key).toBe("threads:Media_123");
-    expect(adapter.capture(post!.root).media).toEqual([
+    expect(adapter.capture(present(post).root).media).toEqual([
       { kind: "video", url: "https://cdn.example/threads-video-poster.jpg" },
       { kind: "photo", url: "https://cdn.example/threads-photo.jpg" },
     ]);
@@ -108,7 +109,7 @@ describe("social post adapters", () => {
     const adapter = createSocialPostAdapter("threads");
     const post = adapter.posts(document)[0];
     expect(post?.key).toBe("threads:Video_456");
-    const capture = adapter.capture(post!.root);
+    const capture = adapter.capture(present(post).root);
     expect(capture.media).toEqual([{ kind: "video", url: "https://cdn.example/cover.jpg" }]);
   });
 
@@ -129,7 +130,7 @@ describe("social post adapters", () => {
     const adapter = createSocialPostAdapter("instagram");
     const post = adapter.posts(document)[0];
     expect(post?.key).toBe("instagram:PHOTO_789");
-    expect(adapter.capture(post!.root).media).toEqual([
+    expect(adapter.capture(present(post).root).media).toEqual([
       { kind: "photo", url: "https://cdn.example/instagram-photo.jpg" },
     ]);
   });
@@ -175,7 +176,7 @@ describe("Timeline Cursor", () => {
   it("does not rewrite the marker for pointer moves inside the current post", () => {
     mount(pointerFixture);
     const cursor = createTimelineCursor(createSocialPostAdapter("threads"), document);
-    const root = cursor.observePointer(document.querySelector("#one p"))!;
+    const root = present(cursor.observePointer(document.querySelector("#one p")));
     const write = vi.spyOn(root, "setAttribute");
     cursor.observePointer(document.querySelector("#one span"));
     expect(write).not.toHaveBeenCalled();
@@ -187,7 +188,7 @@ describe("Timeline Cursor", () => {
     const rootForTarget = vi.spyOn(adapter, "rootForTarget");
     const cursor = createTimelineCursor(adapter, document);
     const target = document.querySelector("#one p");
-    const root = cursor.observePointer(target)!;
+    const root = present(cursor.observePointer(target));
     const detached = document.createElement("div");
     detached.append(root);
     cursor.observePointer(target);
@@ -203,7 +204,7 @@ describe("Timeline Cursor", () => {
     `);
     const cursor = createTimelineCursor(createSocialPostAdapter("threads"), document);
     cursor.move("next");
-    const oldRoot = document.querySelector("#one")!;
+    const oldRoot = present(document.querySelector("#one"));
     oldRoot.replaceWith(
       Object.assign(document.createElement("div"), {
         className: "post",

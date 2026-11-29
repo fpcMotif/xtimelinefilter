@@ -52,12 +52,14 @@ const has = (value: UnknownRecord, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);
 
 const isTipId = (value: unknown): value is TipId =>
-  typeof value === "string" && COACH_TIP_IDS.includes(value as TipId);
+  typeof value === "string" && COACH_TIP_IDS.some((id) => id === value);
 
 const isTipLimit = (value: unknown): value is TipLimit => value === 1 || value === 2 || value === 3;
 
 const boundedCount = (value: unknown, maximum: number): number =>
-  Number.isSafeInteger(value) && (value as number) >= 0 ? Math.min(value as number, maximum) : 0;
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? Math.min(value, maximum)
+    : 0;
 
 /** Unknown and malformed storage never escapes this boundary. */
 export function normalizeCoach(raw: unknown): CoachState {
@@ -70,11 +72,14 @@ export function normalizeCoach(raw: unknown): CoachState {
     if (count > 0) tips[id] = count;
   }
 
+  const rawInstalledAt = source.installedAt;
   return {
     onboarded: source.onboarded === true,
     installedAt:
-      Number.isSafeInteger(source.installedAt) && (source.installedAt as number) >= 0
-        ? (source.installedAt as number)
+      typeof rawInstalledAt === "number" &&
+      Number.isSafeInteger(rawInstalledAt) &&
+      rawInstalledAt >= 0
+        ? rawInstalledAt
         : undefined,
     assignCount: boundedCount(source.assignCount, DECAY_ASSIGNS),
     tips,

@@ -273,7 +273,12 @@ export function createPickerController(deps: PickerControllerDeps): PickerContro
 
     const flat = groups.flatMap((group) => group.rows);
     // Each row is projected only after its target is recorded above.
-    choiceTargets = new Map(flat.map((row) => [row.key, projectedTargets.get(row.key)!]));
+    choiceTargets = new Map(
+      flat.flatMap((row): [string, ChoiceTarget][] => {
+        const target = projectedTargets.get(row.key);
+        return target === undefined ? [] : [[row.key, target]];
+      }),
+    );
     const visibleStatus =
       status.value === "ready" && flat.length === 0 && q === "" ? "empty" : status.value;
     return {
@@ -323,11 +328,12 @@ export function createPickerController(deps: PickerControllerDeps): PickerContro
     single: TweetAuthor | undefined,
     authors: readonly TweetAuthor[],
   ): Promise<{ membershipSnapshot: ObservedMembershipSnapshot | null }> {
+    const readMemberships = deps.memberships;
     const membershipsPromise =
-      single && deps.memberships
+      single && readMemberships
         ? Promise.resolve().then(async () => {
             const observedAt = now();
-            const listIds = await deps.memberships!(single.screenName);
+            const listIds = await readMemberships(single.screenName);
             return listIds === null ? null : { listIds, observedAt, ownerObservedAt };
           })
         : Promise.resolve(null);

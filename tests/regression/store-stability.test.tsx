@@ -1,5 +1,6 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import * as filterMod from "@/core/filter-store";
 import * as settingsMod from "@/core/settings";

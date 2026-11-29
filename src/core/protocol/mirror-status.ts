@@ -17,6 +17,15 @@ const atMost = (value: string, max: number): boolean => {
   }
   return true;
 };
+const isMirrorStatus = (value: unknown): value is { ok: boolean; at: number; configId: string } =>
+  record(value) &&
+  typeof value.ok === "boolean" &&
+  typeof value.at === "number" &&
+  Number.isSafeInteger(value.at) &&
+  value.at >= 0 &&
+  typeof value.configId === "string" &&
+  value.configId.trim().length > 0 &&
+  atMost(value.configId, 256);
 export function isMirrorStatusRequest(msg: unknown): msg is MirrorStatusRequest {
   if (!record(msg) || msg.type !== "lasso:mirror-status") return false;
   if (msg.operation === "read") return Object.keys(msg).length === 2;
@@ -33,7 +42,7 @@ export async function requestMirrorStatus(
   request: MirrorStatusRequest,
 ): Promise<MirrorStatusResponse> {
   if (!isMirrorStatusRequest(request)) throw new Error("Invalid mirror status request");
-  const response = await chrome.runtime.sendMessage(request);
+  const response: unknown = await chrome.runtime.sendMessage(request);
   if (!record(response) || typeof response.ok !== "boolean")
     throw new Error("Invalid mirror status response");
   if (!response.ok) {
@@ -42,17 +51,7 @@ export async function requestMirrorStatus(
   }
   if (request.operation === "report") return { ok: true };
   const status = response.status;
-  if (
-    status !== null &&
-    (!record(status) ||
-      typeof status.ok !== "boolean" ||
-      typeof status.at !== "number" ||
-      !Number.isSafeInteger(status.at) ||
-      status.at < 0 ||
-      typeof status.configId !== "string" ||
-      status.configId.trim().length === 0 ||
-      !atMost(status.configId, 256))
-  )
-    throw new Error("Invalid mirror status response");
-  return { ok: true, status: status as { ok: boolean; at: number; configId: string } | null };
+  if (status === null) return { ok: true, status: null };
+  if (!isMirrorStatus(status)) throw new Error("Invalid mirror status response");
+  return { ok: true, status };
 }

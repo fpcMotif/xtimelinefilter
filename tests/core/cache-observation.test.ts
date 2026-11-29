@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import {
   beginCacheObservation,
@@ -30,8 +30,8 @@ describe("cache observation clock", () => {
   it("keeps a valid persisted clock across a worker restart", () => {
     const persisted = { schema: 1, epoch: EPOCH_A, sequence: 41 };
 
-    expect(normalizeCacheObservationClock(persisted, () => EPOCH_B)).toEqual(persisted);
-    expect(beginCacheObservation(persisted, () => EPOCH_B)).toEqual({
+    expect(normalizeCacheObservationClock(persisted, () => EPOCH_B)).toEqual<unknown>(persisted);
+    expect(beginCacheObservation(persisted, () => EPOCH_B)).toEqual<unknown>({
       clock: { ...persisted, sequence: 42 },
       observation: { epoch: EPOCH_A, sequence: 42 },
     });

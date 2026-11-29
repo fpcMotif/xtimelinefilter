@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
+
+import { instanceOf } from "@/core/narrow";
 
 import { identity } from "../index";
 
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");
   wrap.innerHTML = `<article data-testid="tweet">${innerHTML}</article>`;
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 
 describe("identity", () => {

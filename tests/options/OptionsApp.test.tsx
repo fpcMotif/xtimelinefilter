@@ -1,8 +1,11 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
-import { describe, expect, it, vi } from "vitest";
 
 import { createCoach } from "@/core/coach";
 import { createFilterStore } from "@/core/filter-store";
+import { isRecord } from "@/core/is-record";
+import { present, instanceOf } from "@/core/narrow";
 import {
   DEFAULT_SETTINGS,
   createSettings,
@@ -14,6 +17,7 @@ import type { FoldersClient } from "@/options/folders-client";
 import {
   ACTIVATION_COPY,
   BACKEND_COPY,
+  chordLabel,
   CLEAR_CONFIRMATION,
   CONVEX_TEST_ERROR,
   CONVEX_URL_ERROR,
@@ -21,6 +25,7 @@ import {
   DEFAULT_LIST_NONE,
   isValidConvexUrl,
   OptionsApp,
+  type OptionsAppProps,
   RAIL,
 } from "@/options/OptionsApp";
 import type { CollectionReplicaStatus } from "@/packages/folders/replica";
@@ -61,6 +66,9 @@ function fakeFoldersClient(folders: Folder[] = []): FoldersClient {
     async countFolderForDelete() {
       return { count: 0, shared: 0 };
     },
+    async countFolders() {
+      return {};
+    },
     async counts() {
       return { folders: folders.length, savedPosts: 0 };
     },
@@ -78,7 +86,7 @@ function fakeFoldersClient(folders: Folder[] = []): FoldersClient {
 
 /** Reads one section's innerHTML by id, scoped to one render's own container. */
 const sectionHtml = (r: { container: Element }, id: string): string =>
-  r.container.querySelector(`#${id}`)!.innerHTML;
+  present(r.container.querySelector(`#${id}`)).innerHTML;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -105,6 +113,15 @@ const cachedLists = () => ({
   },
 });
 
+interface CatalogRow {
+  owner: { userId: string; screenName: string };
+  lists: Array<{ id: string; name: string }>;
+}
+
+function isCatalogRow(value: unknown): value is CatalogRow {
+  return isRecord(value) && isRecord(value.owner) && Array.isArray(value.lists);
+}
+
 async function setup(
   seedLocal: Record<string, unknown> = {},
   mirrorProbe?: MembershipStoreProbe,
@@ -124,13 +141,8 @@ async function setup(
   const coach = createCoach(local);
   const filter = createFilterStore({ storage: memoryArea() });
   const catalogReader = async () => {
-    const row = seedLocal[`${STORAGE_KEYS.lists}:100`] as
-      | {
-          owner: { userId: string; screenName: string };
-          lists: Array<{ id: string; name: string }>;
-        }
-      | undefined;
-    return row ? [{ owner: row.owner, lists: row.lists }] : [];
+    const row = seedLocal[`${STORAGE_KEYS.lists}:100`];
+    return isCatalogRow(row) ? [{ owner: row.owner, lists: row.lists }] : [];
   };
   const clearData = vi.fn(async () => ({ localCleared: true, syncCleared: true }));
   const r = render(
@@ -156,7 +168,9 @@ describe("OptionsApp — story beat 9", () => {
     fireEvent.click(r.getByLabelText("Higher-contrast buttons"));
 
     await waitFor(() =>
-      expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true),
+      expect(
+        instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked,
+      ).toBe(true),
     );
   });
 
@@ -166,8 +180,11 @@ describe("OptionsApp — story beat 9", () => {
     expect(r.getByText("Sync across Chrome installations")).toBeTruthy();
     expect(
       r.getByText(
-        "Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Anyone with that pair can access the same personal collection; leave either blank for local-only Folders.",
+        "Use the same deployment URL and device key in another Chrome installation to replicate your account-free Folders and Saved Posts. The same personal connection also enables the optional Owner/List Mirror. Leave either blank for local-only Folders.",
       ),
+    ).toBeTruthy();
+    expect(
+      r.getByText("Anyone with this URL and key can access the same personal collection."),
     ).toBeTruthy();
   });
 
@@ -191,14 +208,17 @@ describe("OptionsApp — story beat 9", () => {
     );
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
-    fireEvent.change(r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement, {
-      target: { checked: true },
-    });
+    fireEvent.change(
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.graphql.title })),
+      {
+        target: { checked: true },
+      },
+    );
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
     expect(
-      (r.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement).checked,
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.rest.title })).checked,
     ).toBe(true);
 
     fireEvent.change(r.getByLabelText("Convex deployment URL"), {
@@ -207,7 +227,7 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
-    expect((r.getByLabelText("Convex deployment URL") as HTMLInputElement).value).toBe(
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Convex deployment URL")).value).toBe(
       "https://app.convex.cloud",
     );
   });
@@ -234,7 +254,9 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
-    expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(false);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked).toBe(
+      false,
+    );
   });
 
   it("retries a failed settings load instead of leaving the skeleton forever", async () => {
@@ -283,13 +305,14 @@ describe("OptionsApp — story beat 9", () => {
     );
     await waitFor(() => expect(subscriber).toBeTypeOf("function"));
     const newest = { ...DEFAULT_SETTINGS, activation: "on-demand" as const };
-    subscriber!(newest);
+    present(subscriber)(newest);
     initial.resolve({ ...DEFAULT_SETTINGS, activation: "auto" });
 
     await waitFor(() => {
-      const radio = r
-        .getByText(ACTIVATION_COPY["on-demand"])
-        .querySelector("input") as HTMLInputElement;
+      const radio = instanceOf(
+        HTMLInputElement,
+        r.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input"),
+      );
       expect(radio.checked).toBe(true);
     });
   });
@@ -320,13 +343,17 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
     fireEvent.click(r.getByLabelText("Higher-contrast buttons")); // W1
-    fireEvent.change(r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement, {
-      target: { checked: true },
-    }); // W2
+    fireEvent.change(
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.graphql.title })),
+      {
+        target: { checked: true },
+      },
+    ); // W2
     const w1 = { ...DEFAULT_SETTINGS, highContrast: true };
     for (const subscribe of subscribers) subscribe(w1); // settings' pre-promise local notify
     expect(
-      (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.graphql.title }))
+        .checked,
     ).toBe(true);
     first.resolve(w1);
     await act(async () => {
@@ -337,9 +364,11 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
-    expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked).toBe(
+      true,
+    );
     expect(
-      (r.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement).checked,
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.rest.title })).checked,
     ).toBe(true);
   });
 
@@ -393,9 +422,12 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
 
     fireEvent.click(r.getByLabelText("Higher-contrast buttons")); // P1
-    fireEvent.change(r.getByText(BACKEND_COPY.dom).querySelector("input") as HTMLInputElement, {
-      target: { checked: true },
-    }); // queued P2
+    fireEvent.change(
+      instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.dom.title })),
+      {
+        target: { checked: true },
+      },
+    ); // queued P2
     const q = { ...DEFAULT_SETTINGS, backend: "graphql" as const };
     for (const subscribe of subscribers) subscribe(q);
     p1.resolve(q); // stale P1 is fenced and returns Q
@@ -403,9 +435,12 @@ describe("OptionsApp — story beat 9", () => {
     p2.resolve(p2Value); // P2 persisted after Q, so it is now authority
 
     await waitFor(() => {
-      expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
       expect(
-        (r.getByText(BACKEND_COPY.dom).querySelector("input") as HTMLInputElement).checked,
+        instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked,
+      ).toBe(true);
+      expect(
+        instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.dom.title }))
+          .checked,
       ).toBe(true);
     });
     expect(r.queryByRole("alert")).toBeNull();
@@ -413,23 +448,41 @@ describe("OptionsApp — story beat 9", () => {
 
   it("ships the backend disclosure verbatim, REST checked by default", async () => {
     const s = await setup();
-    for (const copy of Object.values(BACKEND_COPY)) expect(s.getByText(copy)).toBeTruthy();
-    const restRadio = s.getByText(BACKEND_COPY.rest).querySelector("input") as HTMLInputElement;
+    expect(s.getByText("X's web REST endpoints")).toBeTruthy();
+    expect(s.getByText("Fast. The same calls X's site makes, not the developer API.")).toBeTruthy();
+    expect(
+      s.getByText(
+        "Fastest. Uses private endpoints and reads operation IDs from X's page bundles. May break or conflict with X policy. Opt in deliberately.",
+      ),
+    ).toBeTruthy();
+    expect(
+      s.getByText(
+        "Slow. Requires a currently visible post and uses only what you could click yourself.",
+      ),
+    ).toBeTruthy();
+    const restRadio = instanceOf(
+      HTMLInputElement,
+      s.getByRole("radio", { name: BACKEND_COPY.rest.title }),
+    );
+    expect(restRadio.getAttribute("aria-describedby")).toBe(
+      s.getByText(BACKEND_COPY.rest.detail).id,
+    );
     expect(restRadio.checked).toBe(true);
   });
 
   it("switching activation persists", async () => {
     const s = await setup();
-    const onDemand = s
-      .getByText(ACTIVATION_COPY["on-demand"])
-      .querySelector("input") as HTMLInputElement;
+    const onDemand = instanceOf(
+      HTMLInputElement,
+      s.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input"),
+    );
     fireEvent.change(onDemand, { target: { checked: true } });
     await waitFor(async () => expect((await s.settings.get()).activation).toBe("on-demand"));
   });
 
   it("default List offers None — always ask plus the cached Lists, and explains the chord", async () => {
     const s = await setup(cachedLists());
-    const select = s.getByLabelText("Default List") as HTMLSelectElement;
+    const select = instanceOf(HTMLSelectElement, s.getByLabelText("Default List"));
     expect([...select.options].map((o) => o.textContent)).toEqual([
       DEFAULT_LIST_NONE,
       "Design Folks (@me)",
@@ -443,7 +496,10 @@ describe("OptionsApp — story beat 9", () => {
 
   it("higher-contrast toggle persists", async () => {
     const s = await setup();
-    const box = s.getByText("Higher-contrast buttons").querySelector("input") as HTMLInputElement;
+    const box = instanceOf(
+      HTMLInputElement,
+      s.getByText("Higher-contrast buttons").querySelector("input"),
+    );
     fireEvent.change(box, { target: { checked: true } });
     await waitFor(async () => expect((await s.settings.get()).highContrast).toBe(true));
   });
@@ -491,7 +547,7 @@ describe("OptionsApp — story beat 9", () => {
     const emit = (snapshot: LassoSettings) => {
       for (const subscribe of subscribers) subscribe(snapshot);
     };
-    const remove = sync.remove!;
+    const remove = present(sync.remove);
     sync.remove = async (keys) => {
       await remove(keys);
       emit(DEFAULT_SETTINGS); // chrome.storage's remove event
@@ -513,7 +569,7 @@ describe("OptionsApp — story beat 9", () => {
       />,
     );
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
-    expect((r.getByLabelText("Convex deployment URL") as HTMLInputElement).value).toBe(
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Convex deployment URL")).value).toBe(
       "https://stale.convex.cloud",
     );
     // OptionsApp is the only settings reader; clear must not ask its stale cache.
@@ -525,12 +581,13 @@ describe("OptionsApp — story beat 9", () => {
     await waitFor(() => expect(r.getByText("Cleared")).toBeTruthy());
 
     expect(get).toHaveBeenCalledTimes(readsBeforeClear);
-    expect((r.getByLabelText("Convex deployment URL") as HTMLInputElement).value).toBe(
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Convex deployment URL")).value).toBe(
       DEFAULT_SETTINGS.convexUrl ?? "",
     );
-    const defaultActivation = r
-      .getByText(ACTIVATION_COPY[DEFAULT_SETTINGS.activation])
-      .querySelector("input") as HTMLInputElement;
+    const defaultActivation = instanceOf(
+      HTMLInputElement,
+      r.getByText(ACTIVATION_COPY[DEFAULT_SETTINGS.activation]).querySelector("input"),
+    );
     expect(defaultActivation.checked).toBe(true);
   });
 
@@ -631,7 +688,7 @@ describe("OptionsApp — story beat 9", () => {
       defaultList: { ownerUserId: "100", listId: "9" },
       defaultListId: "9",
     });
-    const select = s.getByLabelText("Default List") as HTMLSelectElement;
+    const select = instanceOf(HTMLSelectElement, s.getByLabelText("Default List"));
     fireEvent.change(select, { target: { value: "" } });
     await waitFor(async () => {
       const settings = await s.settings.get();
@@ -642,20 +699,23 @@ describe("OptionsApp — story beat 9", () => {
 
   it("switching the connection backend persists", async () => {
     const s = await setup();
-    const graphql = s.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement;
+    const graphql = instanceOf(
+      HTMLInputElement,
+      s.getByRole("radio", { name: BACKEND_COPY.graphql.title }),
+    );
     fireEvent.change(graphql, { target: { checked: true } });
     await waitFor(async () => expect((await s.settings.get()).backend).toBe("graphql"));
   });
 
   it("persists the Convex deployment URL and device key, trimming and dropping empties", async () => {
     const s = await setup();
-    const url = s.getByLabelText("Convex deployment URL") as HTMLInputElement;
+    const url = instanceOf(HTMLInputElement, s.getByLabelText("Convex deployment URL"));
     fireEvent.change(url, { target: { value: "  https://app.convex.cloud  " } });
     await waitFor(async () =>
       expect((await s.settings.get()).convexUrl).toBe("https://app.convex.cloud"),
     );
 
-    const key = s.getByLabelText("Convex device key") as HTMLInputElement;
+    const key = instanceOf(HTMLInputElement, s.getByLabelText("Convex device key"));
     fireEvent.change(key, { target: { value: "  secret-key  " } });
     await waitFor(async () => expect((await s.settings.get()).convexDeviceKey).toBe("secret-key"));
 
@@ -668,7 +728,7 @@ describe("OptionsApp — story beat 9", () => {
 
   it("rejects an invalid Convex URL, announces its error, and keeps storage unchanged", async () => {
     const s = await setup();
-    const url = s.getByLabelText("Convex deployment URL") as HTMLInputElement;
+    const url = instanceOf(HTMLInputElement, s.getByLabelText("Convex deployment URL"));
     fireEvent.change(url, { target: { value: "https://good.convex.cloud" } });
     await waitFor(async () =>
       expect((await s.settings.get()).convexUrl).toBe("https://good.convex.cloud"),
@@ -693,7 +753,10 @@ describe("OptionsApp — story beat 9", () => {
       { probe },
       { convexUrl: "https://good.convex.cloud", convexDeviceKey: "secret" },
     );
-    const button = s.getByRole("button", { name: "Test connection" }) as HTMLButtonElement;
+    const button = instanceOf(
+      HTMLButtonElement,
+      s.getByRole("button", { name: "Test connection" }),
+    );
     await waitFor(() => expect(button.disabled).toBe(false));
 
     fireEvent.change(s.getByLabelText("Convex deployment URL"), {
@@ -712,7 +775,10 @@ describe("OptionsApp — story beat 9", () => {
   it("tests the saved Mirror connection without exposing credentials", async () => {
     const probe = vi.fn(async () => {});
     const s = await setup({}, { probe });
-    const button = s.getByRole("button", { name: "Test connection" }) as HTMLButtonElement;
+    const button = instanceOf(
+      HTMLButtonElement,
+      s.getByRole("button", { name: "Test connection" }),
+    );
     expect(button.disabled).toBe(true);
 
     fireEvent.change(s.getByLabelText("Convex deployment URL"), {
@@ -738,7 +804,7 @@ describe("OptionsApp — story beat 9", () => {
     fireEvent.change(s.getByLabelText("Convex device key"), { target: { value: "wrong" } });
     await waitFor(() =>
       expect(
-        (s.getByRole("button", { name: "Test connection" }) as HTMLButtonElement).disabled,
+        instanceOf(HTMLButtonElement, s.getByRole("button", { name: "Test connection" })).disabled,
       ).toBe(false),
     );
     fireEvent.click(s.getByRole("button", { name: "Test connection" }));
@@ -782,9 +848,9 @@ describe("OptionsApp — story beat 9", () => {
 
   it("a nav-rail item scrolls its target section into view", async () => {
     const s = await setup();
-    const target = s.container.querySelector("#connection") as HTMLElement;
+    const target = instanceOf(HTMLElement, s.container.querySelector("#connection"));
     const scrollSpy = vi.fn();
-    (target as unknown as { scrollIntoView: () => void }).scrollIntoView = scrollSpy;
+    target.scrollIntoView = scrollSpy;
     fireEvent.click(s.getByRole("button", { name: "Connection" }));
     expect(scrollSpy).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
   });
@@ -808,7 +874,7 @@ describe("OptionsApp — story beat 9", () => {
 
   it("toggles the master Timeline filter from Settings", async () => {
     const s = await setup();
-    const box = s.getByLabelText("Filter the timeline") as HTMLInputElement;
+    const box = instanceOf(HTMLInputElement, s.getByLabelText("Filter the timeline"));
     expect(box.checked).toBe(true);
     fireEvent.click(box);
     expect(s.filter.state.value.enabled).toBe(false);
@@ -829,7 +895,7 @@ describe("OptionsApp — story beat 9", () => {
 
   it("toggles the compact-hidden display preference from Settings", async () => {
     const s = await setup();
-    const box = s.getByLabelText("Hide filtered posts completely") as HTMLInputElement;
+    const box = instanceOf(HTMLInputElement, s.getByLabelText("Hide filtered posts completely"));
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     expect(s.filter.state.value.compactHidden).toBe(true);
@@ -878,20 +944,39 @@ describe("OptionsApp — rail scroll-spy + destructive confirm", () => {
       await waitFor(() => expect(callbacks.length).toBe(1));
       expect(observed).toContain("sync");
 
-      const io = {} as IntersectionObserver;
-      callbacks[0]!(
-        [
-          { isIntersecting: false, target: { id: "filter" } },
-          { isIntersecting: true, target: { id: "sync" } },
-        ] as unknown as IntersectionObserverEntry[],
-        io,
-      );
+      const io: IntersectionObserver = {
+        root: null,
+        rootMargin: "",
+        scrollMargin: "",
+        thresholds: [],
+        disconnect() {},
+        observe() {},
+        takeRecords: () => [],
+        unobserve() {},
+      };
+      const entryFor = (isIntersecting: boolean, id: string): IntersectionObserverEntry => {
+        const target = document.createElement("div");
+        target.id = id;
+        const rect = new DOMRectReadOnly();
+        return {
+          isIntersecting,
+          target,
+          boundingClientRect: rect,
+          intersectionRatio: isIntersecting ? 1 : 0,
+          intersectionRect: rect,
+          rootBounds: null,
+          time: 0,
+        };
+      };
+      present(callbacks[0])([entryFor(false, "filter"), entryFor(true, "sync")], io);
       await waitFor(() => {
         const active = s.container.querySelector('[aria-current="true"]');
         expect(active?.textContent).toContain("Sync");
       });
 
-      s.unmount();
+      await act(() => {
+        s.unmount();
+      });
       expect(disconnect).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
@@ -912,7 +997,7 @@ describe("OptionsApp — rail scroll-spy + destructive confirm", () => {
     );
 
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
-    const select = r.getByLabelText("Default List") as HTMLSelectElement;
+    const select = instanceOf(HTMLSelectElement, r.getByLabelText("Default List"));
     await waitFor(() =>
       expect([...select.options].map((option) => option.textContent)).toEqual([DEFAULT_LIST_NONE]),
     );
@@ -948,8 +1033,8 @@ describe("OptionsApp — late async work is dropped after unmount or supersessio
     const catalogRead = deferred<Record<string, unknown>>();
     const local = memoryArea();
     const passthrough = local.get;
-    local.get = ((keys?: string | string[] | null) =>
-      keys == null ? catalogRead.promise : passthrough(keys)) as typeof passthrough;
+    local.get = (keys?: string | string[] | null) =>
+      keys == null ? catalogRead.promise : passthrough(keys);
     const sync = memoryArea();
     const r = render(
       <OptionsApp
@@ -1066,7 +1151,7 @@ describe("OptionsApp — late async work is dropped after unmount or supersessio
       <OptionsApp
         settings={createSettings(sync)}
         coach={createCoach(memoryArea())}
-        clearData={() => removals[call++]!.promise}
+        clearData={() => present(removals[call++]).promise}
         platform="other"
         filter={createFilterStore({ storage: memoryArea() })}
       />,
@@ -1075,13 +1160,13 @@ describe("OptionsApp — late async work is dropped after unmount or supersessio
     fireEvent.click(r.getByText("Clear Lasso data"));
     fireEvent.click(await waitFor(() => r.getByText("Yes, clear it"))); // clear #1
     fireEvent.click(r.getByText("Yes, clear it")); // clear #2 supersedes #1
-    removals[0]!.resolve({ localCleared: true, syncCleared: true }); // #1 settles, but pendingClear now points at #2
+    present(removals[0]).resolve({ localCleared: true, syncCleared: true }); // #1 settles, but pendingClear now points at #2
     await act(async () => {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
     expect(r.queryByText("Cleared")).toBeNull(); // the superseded #1 result never lands
 
-    removals[1]!.resolve({ localCleared: true, syncCleared: true }); // #2 is authority and completes the clear
+    present(removals[1]).resolve({ localCleared: true, syncCleared: true }); // #2 is authority and completes the clear
     await act(async () => {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
@@ -1127,9 +1212,9 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
 
     await waitFor(() => expect(s.getByText("Saved")).toBeTruthy());
     expect(s.queryByText("Connected")).toBeNull();
-    expect((s.sync.data[STORAGE_KEYS.settings] as LassoSettings).mirrorConfigId).not.toBe(
-      "mirror-first",
-    );
+    const stored = s.sync.data[STORAGE_KEYS.settings];
+    expect(isRecord(stored)).toBe(true);
+    expect(isRecord(stored) ? stored.mirrorConfigId : undefined).not.toBe("mirror-first");
   });
 
   it("shows Saved when P1 fails and P2's local Mirror snapshot differs", async () => {
@@ -1150,7 +1235,7 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
     let publish: Parameters<SettingsStore["subscribe"]>[0] | undefined;
     const settings: SettingsStore = {
       get: async () => initial,
-      set: () => writes.shift()!.promise,
+      set: () => present(writes.shift()).promise,
       subscribe: (listener) => {
         publish = listener;
         return () => {};
@@ -1182,10 +1267,10 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
 
     await waitFor(() => expect(r.getByText("Saved")).toBeTruthy());
     expect(r.queryByText("Connected")).toBeNull();
-    expect((r.getByLabelText("Convex deployment URL") as HTMLInputElement).value).toBe(
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Convex deployment URL")).value).toBe(
       initial.convexUrl,
     );
-    expect((r.getByLabelText("Convex device key") as HTMLInputElement).value).toBe(
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Convex device key")).value).toBe(
       accepted.convexDeviceKey,
     );
     second.resolve(accepted);
@@ -1193,7 +1278,7 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
 
   it("shows a transient Saved tick after persisting a Sync field", async () => {
     const s = await setup();
-    const url = s.getByLabelText("Convex deployment URL") as HTMLInputElement;
+    const url = instanceOf(HTMLInputElement, s.getByLabelText("Convex deployment URL"));
     vi.useFakeTimers();
     try {
       await act(async () => {
@@ -1221,7 +1306,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     const saves = [first, second];
     const settings: SettingsStore = {
       get: async () => DEFAULT_SETTINGS,
-      set: vi.fn(() => saves.shift()!.promise),
+      set: vi.fn(() => present(saves.shift()).promise),
       subscribe: () => () => {},
     };
     const r = render(
@@ -1244,8 +1329,10 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     };
     second.resolve(newest);
     await waitFor(() => {
-      expect((r.getByLabelText("Command palette") as HTMLInputElement).checked).toBe(true);
-      expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
+      expect(instanceOf(HTMLInputElement, r.getByLabelText("Command palette")).checked).toBe(true);
+      expect(
+        instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked,
+      ).toBe(true);
     });
 
     first.resolve({ ...DEFAULT_SETTINGS, surfaces: { pill: true, palette: true } });
@@ -1254,8 +1341,10 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
       await Promise.resolve();
     });
 
-    expect((r.getByLabelText("Command palette") as HTMLInputElement).checked).toBe(true);
-    expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(true);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Command palette")).checked).toBe(true);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked).toBe(
+      true,
+    );
   });
 
   it("rolls a failed surface save back through OptionsApp authority", async () => {
@@ -1279,7 +1368,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     await waitFor(() =>
       expect(r.getByRole("alert").textContent).toBe("Could not save settings. Try again."),
     );
-    expect((r.getByLabelText("Command palette") as HTMLInputElement).checked).toBe(false);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Command palette")).checked).toBe(false);
   });
 
   it("keeps clear authority when an earlier surface save resolves late", async () => {
@@ -1313,7 +1402,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
       await Promise.resolve();
     });
 
-    expect((r.getByLabelText("Command palette") as HTMLInputElement).checked).toBe(false);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Command palette")).checked).toBe(false);
   });
 
   it("drops a resolved write's authority once a newer external change fenced its epoch", async () => {
@@ -1345,11 +1434,14 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
 
     await waitFor(() =>
       expect(
-        (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+        instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.graphql.title }))
+          .checked,
       ).toBe(true),
     );
     // The stale echo never re-seized authority, so its highContrast is not shown.
-    expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(false);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked).toBe(
+      false,
+    );
     expect(r.queryByRole("alert")).toBeNull();
   });
 
@@ -1413,21 +1505,27 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     for (const subscribe of subscribers) subscribe({ ...DEFAULT_SETTINGS, backend: "graphql" });
     // A second write at the new epoch must skip the fenced W1 and build on the external authority.
     fireEvent.change(
-      r.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input") as HTMLInputElement,
+      instanceOf(
+        HTMLInputElement,
+        r.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input"),
+      ),
       { target: { checked: true } },
     );
 
     await waitFor(() =>
       expect(
-        (r.getByText(BACKEND_COPY.graphql).querySelector("input") as HTMLInputElement).checked,
+        instanceOf(HTMLInputElement, r.getByRole("radio", { name: BACKEND_COPY.graphql.title }))
+          .checked,
       ).toBe(true),
     );
     expect(
-      (r.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input") as HTMLInputElement)
+      instanceOf(HTMLInputElement, r.getByText(ACTIVATION_COPY["on-demand"]).querySelector("input"))
         .checked,
     ).toBe(true);
     // W1's highContrast was NOT chained into the queued write — the fenced write was skipped.
-    expect((r.getByLabelText("Higher-contrast buttons") as HTMLInputElement).checked).toBe(false);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("Higher-contrast buttons")).checked).toBe(
+      false,
+    );
   });
 
   it("does not report a failed probe once its Mirror configuration was superseded", async () => {
@@ -1478,7 +1576,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
       <OptionsApp
         settings={createSettings(sync)}
         coach={createCoach(local)}
-        clearData={() => removals[call++]!.promise}
+        clearData={() => present(removals[call++]).promise}
         platform="other"
         filter={createFilterStore({ storage: memoryArea() })}
       />,
@@ -1489,7 +1587,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     fireEvent.click(await waitFor(() => r.getByText("Yes, clear it"))); // clear #1
     fireEvent.click(r.getByText("Yes, clear it")); // clear #2 supersedes #1
 
-    removals[0]!.reject(new Error("local storage unavailable")); // #1 settles as a partial failure
+    present(removals[0]).reject(new Error("local storage unavailable")); // #1 settles as a partial failure
     await act(async () => {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
@@ -1497,7 +1595,7 @@ describe("OptionsApp — epoch fencing and supersession edges", () => {
     expect(r.getByText("Could not clear all data. Try again.")).toBeTruthy();
     expect(r.queryByText("Cleared")).toBeNull();
 
-    removals[1]!.resolve({ localCleared: true, syncCleared: true }); // #2 still owns pendingClear and completes the clear
+    present(removals[1]).resolve({ localCleared: true, syncCleared: true }); // #2 still owns pendingClear and completes the clear
     await act(async () => {
       for (let i = 0; i < 8; i++) await Promise.resolve();
     });
@@ -1562,14 +1660,14 @@ describe("OptionsApp — the Folders section carries no X account (ticket #72)",
     deletedAt: null,
   };
 
-  async function render_(catalogReader: () => Promise<never[]> | Promise<unknown[]>) {
+  async function render_(catalogReader: NonNullable<OptionsAppProps["catalogReader"]>) {
     const r = render(
       <OptionsApp
         settings={createSettings(memoryArea())}
         coach={createCoach(memoryArea())}
         platform="other"
         filter={createFilterStore({ storage: memoryArea() })}
-        catalogReader={catalogReader as () => Promise<never[]>}
+        catalogReader={catalogReader}
         foldersClient={fakeFoldersClient([FOLDER])}
       />,
     );
@@ -1608,7 +1706,7 @@ describe("OptionsApp — the Folders section carries no X account (ticket #72)",
     expect(r.getByText("Research")).toBeTruthy();
     // The Default List section's caveat is about Lists, not Folders — the
     // Folders section must not surface a lookalike of its own.
-    const folders = r.container.querySelector("#folders")!;
+    const folders = present(r.container.querySelector("#folders"));
     expect(folders.textContent).not.toMatch(/open x\.com/i);
   });
 
@@ -1647,5 +1745,31 @@ describe("OptionsApp — Privacy names everything Clear destroys (ticket #72)", 
     await waitFor(() => expect(r.container.querySelector("[data-loading]")).toBeNull());
     fireEvent.click(r.getByText("Clear Lasso data"));
     expect(await r.findByText(CLEAR_CONFIRMATION)).toBeTruthy();
+  });
+});
+
+describe("OptionsApp — second-pass affordances", () => {
+  it("confirms a saved setting outside the Sync section", async () => {
+    const s = await setup();
+    expect(s.queryByText("Saved")).toBeNull();
+    fireEvent.click(s.getByLabelText("Higher-contrast buttons"));
+    await waitFor(() => expect(s.getByRole("status").textContent).toBe("Saved"));
+    expect((await s.settings.get()).highContrast).toBe(true);
+  });
+
+  it("toggles a switch from its visible row label", async () => {
+    const s = await setup();
+    const row = instanceOf(
+      HTMLLabelElement,
+      s.getByLabelText("Only my languages").closest("label"),
+    );
+    expect(row.textContent).toContain("Only my languages");
+    fireEvent.click(row);
+    expect(s.filter.state.value.onlyMyLanguages).toBe(true);
+  });
+
+  it("writes chords the way each platform prints them", () => {
+    expect(chordLabel("Alt+Shift+b", "other")).toBe("Alt+Shift+B");
+    expect(chordLabel("Alt+Shift+b", "mac")).toBe("⌥⇧B");
   });
 });

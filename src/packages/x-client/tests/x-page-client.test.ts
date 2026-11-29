@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
+
+import { fakeFetch } from "@tests/helpers/fakes";
 
 import type { CacheObservation } from "@/core/cache-observation";
+import { present } from "@/core/narrow";
+import { DEFAULT_SETTINGS } from "@/core/settings";
 import type { LassoSettings, SettingsStore } from "@/core/settings";
 import { GraphqlXListApi } from "@/packages/x-client/graphql-api";
 import type { GraphqlCatalogCache } from "@/packages/x-client/graphql-ops";
@@ -11,6 +15,11 @@ const token: CacheObservation = {
   epoch: "00000000-0000-4000-8000-000000000001",
   sequence: 1,
 };
+
+type FetchImpl = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+const urlOf = (input: string | URL | Request): string =>
+  input instanceof Request ? input.url : String(input);
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -23,7 +32,7 @@ function settings() {
   const unsubscribe = vi.fn();
   return {
     emit(next: Partial<LassoSettings>) {
-      for (const listener of listeners) listener(next as LassoSettings);
+      for (const listener of listeners) listener({ ...DEFAULT_SETTINGS, ...next });
     },
     unsubscribe,
     store: {
@@ -49,7 +58,8 @@ function cache(): GraphqlCatalogCache {
 describe("createXPageClient", () => {
   it("keeps all page X reads and quick actions behind one credential source", async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn<FetchImpl>(async (input, init) => {
+      const url = urlOf(input);
       requests.push({ url, init });
       const path = new URL(url).pathname;
       if (path.endsWith("/ownerships.json")) {
@@ -68,7 +78,7 @@ describe("createXPageClient", () => {
       settings: settings().store,
       graphqlCache: cache(),
       getCookie: () => "ct0=csrf",
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fakeFetch(fetchMock),
       document,
       findAuthorCaret: () => null,
       dispatchSyntheticEscape: () => {},
@@ -89,8 +99,8 @@ describe("createXPageClient", () => {
     ]);
     for (const { init } of requests) {
       expect(init).toBeDefined();
-      expect(init!.credentials).toBe("include");
-      expect((init!.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf");
+      expect(present(init).credentials).toBe("include");
+      expect(new Headers(present(init).headers).get("x-csrf-token")).toBe("csrf");
     }
   });
 
@@ -129,7 +139,7 @@ describe("createXPageClient", () => {
       settings: s.store,
       graphqlCache: cache(),
       getCookie: () => "ct0=csrf",
-      fetch: vi.fn() as unknown as typeof fetch,
+      fetch: fakeFetch(vi.fn()),
       findAuthorCaret: () => null,
       dispatchSyntheticEscape: () => {},
     });
@@ -148,8 +158,8 @@ describe("createXPageClient", () => {
 
   it("uses the supplied worker cache only for GraphQL work", async () => {
     const graphCache = cache();
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url === "https://x.com/") return new Response("");
+    const fetchMock = vi.fn<FetchImpl>(async (input) => {
+      if (urlOf(input) === "https://x.com/") return new Response("");
       return jsonResponse({ data: { list: {} } });
     });
     const page = createXPageClient({
@@ -157,7 +167,7 @@ describe("createXPageClient", () => {
       settings: settings().store,
       graphqlCache: graphCache,
       getCookie: () => "ct0=csrf",
-      fetch: fetchMock as unknown as typeof fetch,
+      fetch: fakeFetch(fetchMock),
       findAuthorCaret: () => null,
       dispatchSyntheticEscape: () => {},
     });
@@ -168,7 +178,7 @@ describe("createXPageClient", () => {
 
     expect(graphCache.read).toHaveBeenCalledOnce();
     expect(graphCache.begin).toHaveBeenCalledOnce();
-    expect(new URL(fetchMock.mock.calls.at(-1)?.[0] as string).pathname).toContain(
+    expect(new URL(urlOf(present(fetchMock.mock.calls.at(-1))[0])).pathname).toContain(
       "/i/api/graphql/",
     );
   });

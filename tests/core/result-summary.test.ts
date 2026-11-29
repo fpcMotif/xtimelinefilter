@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
 
 import { summarize } from "@/core/result-summary";
 import type { AssignResult } from "@/packages/x-client/types";

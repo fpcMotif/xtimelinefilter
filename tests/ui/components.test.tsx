@@ -1,7 +1,9 @@
+import { describe, expect, it, vi } from "bun:test";
+
 import { fireEvent, render, waitFor } from "@testing-library/preact";
 import { useState } from "preact/hooks";
-import { describe, expect, it, vi } from "vitest";
 
+import { instanceOf } from "@/core/narrow";
 import type { TweetAuthor } from "@/core/selection-store";
 import { createToastStore } from "@/core/toast-store";
 import { ActionBar, type ActionBarProps } from "@/ui/ActionBar";
@@ -18,7 +20,7 @@ describe("TweetOverlay", () => {
     const { container, rerender } = render(
       <TweetOverlay screenName="alice" selected={false} visible onToggle={onToggle} />,
     );
-    const btn = container.querySelector("button") as HTMLElement;
+    const btn = instanceOf(HTMLElement, container.querySelector("button"));
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(btn);
     expect(onToggle).toHaveBeenCalledTimes(1);
@@ -427,7 +429,7 @@ describe("ActionBar", () => {
       authors: [{ screenName: "jane", avatarUrl: "https://example.com/jane.png" }],
     });
     const { container } = render(<ActionBar {...props} />);
-    const img = container.querySelector("img") as HTMLImageElement;
+    const img = instanceOf(HTMLImageElement, container.querySelector("img"));
     expect(img).toBeTruthy();
     expect(img.getAttribute("src")).toBe("https://example.com/jane.png");
     expect(img.getAttribute("alt")).toBe("@jane");
@@ -450,7 +452,7 @@ describe("RadioCard", () => {
         Funnel pill
       </RadioCard>,
     );
-    const input = getByLabelText("Funnel pill") as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, getByLabelText("Funnel pill"));
     expect(input.checked).toBe(false);
     fireEvent.click(input);
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -462,7 +464,7 @@ describe("RadioCard", () => {
         <strong>Rich label</strong>
       </RadioCard>,
     );
-    const input = container.querySelector("input") as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, container.querySelector("input"));
     expect(input.getAttribute("aria-label")).toBeNull();
     expect(input.checked).toBe(true);
     expect(container.querySelector("strong")?.textContent).toBe("Rich label");
@@ -477,7 +479,7 @@ describe("Switch", () => {
     const { getByLabelText } = render(
       <Switch label="Dark mode" checked={false} onChange={onChange} />,
     );
-    const input = getByLabelText("Dark mode") as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, getByLabelText("Dark mode"));
     expect(input.checked).toBe(false);
     fireEvent.click(input);
     expect(onChange).toHaveBeenCalledWith(true);
@@ -491,7 +493,7 @@ describe("Switch", () => {
         <Switch checked onChange={onChange} id="sw" class="a" className="b" />
       </label>,
     );
-    const input = container.querySelector("input") as HTMLInputElement;
+    const input = instanceOf(HTMLInputElement, container.querySelector("input"));
     expect(input.getAttribute("aria-label")).toBeNull();
     expect(input.id).toBe("sw");
     expect(input.checked).toBe(true);

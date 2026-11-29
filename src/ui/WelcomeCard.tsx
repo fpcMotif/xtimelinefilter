@@ -4,6 +4,7 @@ import { useRef } from "preact/hooks";
 import { TRUST_LINE, WELCOME_CTA, WELCOME_ROWS, WELCOME_SKIP, WELCOME_TITLE } from "@/core/strings";
 import { Button } from "@/ui/components";
 import { UI_LAYER } from "@/ui/layers";
+import { motion } from "@/ui/motion.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 import { useFocusTrap } from "@/ui/use-focus-trap";
 
@@ -19,13 +20,21 @@ const styles = stylex.create({
     inset: 0,
     display: "grid",
     placeItems: "center",
+    animationName: motion.fade,
+    animationDuration: "150ms",
+    animationTimingFunction: tokens.easeOut,
   },
   dialog: {
     backgroundColor: tokens.card,
     color: tokens.cardForeground,
     boxShadow: tokens.shadowElevated,
+    animationName: motion.pop,
+    animationDuration: "200ms",
+    animationTimingFunction: tokens.easeOut,
     width: "380px",
     maxWidth: "calc(100vw - 32px)",
+    maxHeight: "calc(100vh - 32px)",
+    overflowY: "auto",
     borderRadius: tokens.radiusXl,
     padding: "1.5rem",
     boxSizing: "border-box",

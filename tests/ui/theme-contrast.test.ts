@@ -1,7 +1,8 @@
+import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { present } from "@/core/narrow";
 
 /**
  * The published theme contract: `--faint` is the dimmest text color Lasso ships,
@@ -48,18 +49,18 @@ function schemeDeclarations(scheme: "light" | "dark"): string {
   if (scheme === "dark") {
     const dark = css.match(/@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{([^}]*)\}/);
     if (!dark) throw new Error("dark :root block not found in styles.css");
-    return dark[1]!;
+    return present(dark[1]);
   }
   const light = css.match(/^:root\s*\{([^}]*)\}/m);
   if (!light) throw new Error("light :root block not found in styles.css");
-  return light[1]!;
+  return present(light[1]);
 }
 
 function token(declarations: string, name: string): Oklch {
   const match = declarations.match(new RegExp(`--${name}:\\s*oklch\\(([^)]+)\\)`));
   if (!match) throw new Error(`--${name} not declared as oklch`);
-  const [l, c, h] = match[1]!.trim().split(/\s+/).map(Number);
-  return { l: l!, c: c!, h: h! };
+  const [l, c, h] = present(match[1]).trim().split(/\s+/).map(Number);
+  return { l: present(l), c: present(c), h: present(h) };
 }
 
 const SURFACES = ["background", "card", "popover", "secondary"] as const;

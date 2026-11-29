@@ -6,6 +6,7 @@ import { keycaps, type Platform } from "@/core/keycaps";
 import { SHORTCUTS_FOOTER, SHORTCUTS_TITLE } from "@/core/strings";
 import { Kbd } from "@/ui/components";
 import { UI_LAYER } from "@/ui/layers";
+import { motion } from "@/ui/motion.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 import { useFocusTrap } from "@/ui/use-focus-trap";
 
@@ -43,13 +44,21 @@ const styles = stylex.create({
     inset: 0,
     display: "grid",
     placeItems: "center",
+    animationName: motion.fade,
+    animationDuration: "150ms",
+    animationTimingFunction: tokens.easeOut,
   },
   dialog: {
     backgroundColor: tokens.card,
     color: tokens.cardForeground,
     boxShadow: tokens.shadowElevated,
+    animationName: motion.pop,
+    animationDuration: "200ms",
+    animationTimingFunction: tokens.easeOut,
     width: "380px",
     maxWidth: "calc(100vw - 32px)",
+    maxHeight: "calc(100vh - 32px)",
+    overflowY: "auto",
     borderRadius: tokens.radiusXl,
     padding: "1.5rem",
     boxSizing: "border-box",
@@ -74,8 +83,14 @@ const styles = stylex.create({
     border: "none",
     background: "none",
     cursor: "pointer",
+    transitionProperty: "transform, color",
+    transitionDuration: "150ms",
+    transitionTimingFunction: tokens.easeOut,
     ":hover": {
       color: tokens.foreground,
+    },
+    ":active": {
+      transform: "scale(0.96)",
     },
     ":focus-visible": {
       boxShadow: `0 0 0 2px oklch(from ${tokens.ring} l c h / 0.55)`,

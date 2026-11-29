@@ -1,6 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
+import { installGlobal } from "@tests/helpers/fakes";
 
 import { UNINSTALL_FORM_URL, WELCOME_URL } from "@/background/lifecycle";
+import { present } from "@/core/narrow";
 
 type InstalledListener = (details: { reason: string }) => void;
 type MessageSender = {
@@ -56,15 +59,18 @@ describe("background service worker wiring", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.resetModules();
-    globalThis.chrome = previousChrome as typeof chrome;
+    installGlobal("chrome", previousChrome);
   });
 
   async function load(accessFails = false) {
-    previousChrome = globalThis.chrome;
-    let installed: InstalledListener | undefined;
-    let message: MessageListener | undefined;
-    let committed: CommittedListener | undefined;
-    let storageChanged: StorageChangedListener | undefined;
+    const realChrome = globalThis.chrome;
+    previousChrome = realChrome;
+    const captured: {
+      installed?: InstalledListener;
+      message?: MessageListener;
+      committed?: CommittedListener;
+      storageChanged?: StorageChangedListener;
+    } = {};
     const createTab = vi.fn(async () => {});
     const setUninstallURL = vi.fn(async () => {});
     const setBadgeText = vi.fn(async () => {});
@@ -77,14 +83,16 @@ describe("background service worker wiring", () => {
     const runtimeSendMessage = vi.fn(async () => {});
     const queryTabs = vi.fn(async () => [{ id: 7 }, { id: undefined }]);
     const sendToTab = vi.fn(async () => {});
-    const storage = (previousChrome as typeof chrome).storage;
-    globalThis.chrome = {
-      ...(previousChrome as typeof chrome),
+    const storage = realChrome.storage;
+    installGlobal("chrome", {
+      ...realChrome,
       storage: {
         ...storage,
         local: { ...storage.local, setAccessLevel: setLocalAccessLevel },
         sync: { ...storage.sync, setAccessLevel: setSyncAccessLevel },
-        onChanged: { addListener: vi.fn((cb: StorageChangedListener) => (storageChanged = cb)) },
+        onChanged: {
+          addListener: vi.fn((cb: StorageChangedListener) => (captured.storageChanged = cb)),
+        },
       },
       runtime: {
         id: extensionId,
@@ -93,8 +101,8 @@ describe("background service worker wiring", () => {
           options_ui: { page: "src/options/index.html" },
           action: { default_popup: "src/popup/index.html" },
         }),
-        onInstalled: { addListener: vi.fn((cb: InstalledListener) => (installed = cb)) },
-        onMessage: { addListener: vi.fn((cb: MessageListener) => (message = cb)) },
+        onInstalled: { addListener: vi.fn((cb: InstalledListener) => (captured.installed = cb)) },
+        onMessage: { addListener: vi.fn((cb: MessageListener) => (captured.message = cb)) },
         setUninstallURL,
         sendMessage: runtimeSendMessage,
       },
@@ -105,22 +113,22 @@ describe("background service worker wiring", () => {
       },
       webNavigation: {
         getFrame,
-        onCommitted: { addListener: vi.fn((cb: CommittedListener) => (committed = cb)) },
+        onCommitted: { addListener: vi.fn((cb: CommittedListener) => (captured.committed = cb)) },
       },
       action: { setBadgeText, setBadgeBackgroundColor },
-    } as unknown as typeof chrome;
+    });
 
     await import("@/background/index");
     return {
-      installed: installed as InstalledListener,
-      message: message as MessageListener,
-      committed: committed as CommittedListener,
+      installed: present(captured.installed),
+      message: present(captured.message),
+      committed: present(captured.committed),
       createTab,
       setUninstallURL,
       setBadgeText,
       setBadgeBackgroundColor,
       getFrame,
-      storageChanged: storageChanged as StorageChangedListener,
+      storageChanged: present(captured.storageChanged),
       setLocalAccessLevel,
       setSyncAccessLevel,
       runtimeSendMessage,
@@ -279,7 +287,7 @@ describe("background service worker wiring", () => {
     const { message } = await load();
     const generic = vi.fn();
     const filterGeneric = vi.fn();
-    const filter = vi.fn();
+    const filter = vi.fn<SendResponse>();
     const read = vi.fn();
     const patch = vi.fn();
 
@@ -310,12 +318,10 @@ describe("background service worker wiring", () => {
       ),
     ).toBe(true);
     await vi.waitFor(() =>
-      expect(filter).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ok: true,
-          state: expect.objectContaining({ criteria: { "kind:video": "only" } }),
-        }),
-      ),
+      expect(filter.mock.calls[0]?.[0]).toMatchObject({
+        ok: true,
+        state: { criteria: { "kind:video": "only" } },
+      }),
     );
     expect(generic).not.toHaveBeenCalled();
     expect(filterGeneric).not.toHaveBeenCalled();
@@ -378,7 +384,7 @@ describe("background service worker wiring", () => {
   it("serves popup Filter and Settings reads, commits its Filter command, and denies Settings writes", async () => {
     const { message } = await load();
     const filterRead = vi.fn();
-    const filterCommand = vi.fn();
+    const filterCommand = vi.fn<SendResponse>();
     const settingsRead = vi.fn();
     const settingsPatch = vi.fn();
 
@@ -413,9 +419,10 @@ describe("background service worker wiring", () => {
     ).toBeUndefined();
 
     await vi.waitFor(() =>
-      expect(filterCommand).toHaveBeenCalledWith(
-        expect.objectContaining({ ok: true, state: expect.objectContaining({ enabled: false }) }),
-      ),
+      expect(filterCommand.mock.calls[0]?.[0]).toMatchObject({
+        ok: true,
+        state: { enabled: false },
+      }),
     );
     expect(filterRead).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
     expect(settingsRead).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
@@ -426,10 +433,10 @@ describe("background service worker wiring", () => {
     const { message } = await load();
     const clear = vi.fn();
     const coach = vi.fn();
-    const cache = vi.fn();
+    const cache = vi.fn<SendResponse>();
     const usage = vi.fn();
     const mirror = vi.fn();
-    const graphql = vi.fn();
+    const graphql = vi.fn<SendResponse>();
     const collections = vi.fn();
 
     expect(message({ type: "lasso:clear-data" }, optionsSender(), clear)).toBe(true);
@@ -476,17 +483,11 @@ describe("background service worker wiring", () => {
     await vi.waitFor(() =>
       expect(coach).toHaveBeenCalledWith({ ok: true, result: { kind: "ok" } }),
     );
-    await vi.waitFor(() =>
-      expect(cache).toHaveBeenCalledWith(
-        expect.objectContaining({ ok: true, token: expect.any(Object) }),
-      ),
-    );
+    await vi.waitFor(() => expect(cache.mock.calls[0]?.[0]).toMatchObject({ ok: true, token: {} }));
     await vi.waitFor(() => expect(usage).toHaveBeenCalledWith({ ok: true, listIds: [] }));
     await vi.waitFor(() => expect(mirror).toHaveBeenCalledWith({ ok: true, status: null }));
     await vi.waitFor(() =>
-      expect(graphql).toHaveBeenCalledWith(
-        expect.objectContaining({ ok: true, token: expect.any(Object) }),
-      ),
+      expect(graphql.mock.calls[0]?.[0]).toMatchObject({ ok: true, token: {} }),
     );
   });
 

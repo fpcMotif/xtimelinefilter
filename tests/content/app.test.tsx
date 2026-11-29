@@ -1,13 +1,15 @@
+import { afterEach, describe, expect, it, vi } from "bun:test";
+
 import { signal } from "@preact/signals-core";
 import { cleanup, render, waitFor } from "@testing-library/preact";
-import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App, OverlayBinding } from "@/content/app";
 import { createAppState } from "@/content/app-state";
 import type { LassoController } from "@/content/controller";
 import type { Coach } from "@/core/coach";
-import type { FolderPickerController } from "@/core/folder-picker-controller";
-import type { PickerController } from "@/core/picker-controller";
+import type { FolderPickerController, FolderPickerView } from "@/core/folder-picker-controller";
+import { present } from "@/core/narrow";
+import type { PickerController, PickerView } from "@/core/picker-controller";
 import { createSelectionStore, type TweetAuthor } from "@/core/selection-store";
 import { CREATE_LIST_URL, FIRST_HOVER_TIP, UNIT_TOOLTIP } from "@/core/strings";
 import { createToastStore } from "@/core/toast-store";
@@ -43,31 +45,65 @@ vi.mock("@/ui/Toast", () => ({ ToastHost: stub("toast") }));
 vi.mock("@/ui/TweetOverlay", () => ({ TweetOverlay: stub("overlay") }));
 
 const author = (screenName: string): TweetAuthor => ({ screenName, displayName: screenName });
-const fn = (obj: Props | undefined, key: string) => obj![key] as (...args: unknown[]) => unknown;
+const fn = (obj: Props | undefined, key: string): ((...args: unknown[]) => unknown) => {
+  const value = present(obj)[key];
+  if (typeof value !== "function") throw new TypeError(`Expected ${key} to be a function`);
+  return (...args) => {
+    const result: unknown = Reflect.apply(value, undefined, args);
+    return result;
+  };
+};
 
 function makeController() {
   return {
+    command: vi.fn<LassoController["command"]>(() => false),
+    filterCommand: vi.fn(),
     openPicker: vi.fn(),
-    stopRun: vi.fn(),
     pickerEffect: vi.fn(),
+    openFolderPicker: vi.fn(),
+    openFolderPickerForArticle: vi.fn(),
     folderPickerEffect: vi.fn(),
+    stopRun: vi.fn(),
+    toggleSelect: vi.fn(),
     trySelectMode: vi.fn(),
     skipWelcome: vi.fn(),
-  };
+    wake: vi.fn(),
+    reportBreakage: vi.fn(),
+  } satisfies LassoController;
 }
-function makeCoach(): Coach & {
-  hintsActive: ReturnType<typeof vi.fn>;
-  tryShowTip: ReturnType<typeof vi.fn>;
-} {
+function makeCoach() {
   return {
     isOnboarded: vi.fn(async () => true),
+    markOnboarded: vi.fn(async () => {}),
+    recordAssign: vi.fn(async () => {}),
     hintsActive: vi.fn(async () => false),
     tryShowTip: vi.fn(async () => false),
-  } as unknown as Coach & {
-    hintsActive: ReturnType<typeof vi.fn>;
-    tryShowTip: ReturnType<typeof vi.fn>;
-  };
+    replayIntro: vi.fn(async () => {}),
+  } satisfies Coach;
 }
+
+const pickerView: PickerView = {
+  authors: [],
+  status: "ready",
+  errorKind: "unknown",
+  query: "",
+  owners: [],
+  scope: { kind: "all" },
+  groups: [],
+  flat: [],
+  activeIndex: 0,
+  active: null,
+  noMatch: false,
+};
+
+const folderPickerView: FolderPickerView = {
+  status: "ready",
+  query: "",
+  rows: [],
+  activeIndex: 0,
+  active: null,
+  noMatch: false,
+};
 
 afterEach(() => {
   cleanup();
@@ -96,8 +132,16 @@ describe("App wiring", () => {
     const controller = makeController();
     const coach = makeCoach();
     if (opts?.hints) coach.hintsActive.mockResolvedValue(true);
-    const picker = { act: vi.fn() } as unknown as PickerController;
-    const folderPicker = { act: vi.fn() } as unknown as FolderPickerController;
+    const picker = {
+      view: signal(pickerView),
+      open: vi.fn(async () => {}),
+      act: vi.fn<PickerController["act"]>(() => null),
+    } satisfies PickerController;
+    const folderPicker = {
+      view: signal(folderPickerView),
+      open: vi.fn(async () => {}),
+      act: vi.fn<FolderPickerController["act"]>(() => null),
+    } satisfies FolderPickerController;
     const openUrl = vi.fn();
     setup?.({ selection, appState });
     render(
@@ -107,7 +151,7 @@ describe("App wiring", () => {
         picker={picker}
         folderPicker={folderPicker}
         toasts={toasts}
-        controller={controller as unknown as LassoController}
+        controller={controller}
         coach={coach}
         keymap={[]}
         platform="mac"
@@ -160,17 +204,17 @@ describe("App wiring", () => {
     await waitFor(() => expect(appState.reviewOpen.value).toBe(false));
 
     selection.add(author("bob"));
-    await waitFor(() => expect(cap.actionBar!.reviewOpen).toBe(false));
+    await waitFor(() => expect(present(cap.actionBar).reviewOpen).toBe(false));
   });
 
   it("shows decaying keycap hints only when the coach says so", async () => {
     renderApp();
-    expect(cap.actionBar!.hintKeycaps).toBeNull();
+    expect(present(cap.actionBar).hintKeycaps).toBeNull();
 
     cleanup();
     renderApp(undefined, { hints: true });
-    await waitFor(() => expect(cap.actionBar!.hintKeycaps).not.toBeNull());
-    expect(Array.isArray(cap.actionBar!.hintKeycaps)).toBe(true);
+    await waitFor(() => expect(present(cap.actionBar).hintKeycaps).not.toBeNull());
+    expect(Array.isArray(present(cap.actionBar).hintKeycaps)).toBe(true);
   });
 
   it("opens the picker bottom-centered by default and wires its callbacks", () => {
@@ -200,7 +244,7 @@ describe("App wiring", () => {
       appState.pickerAnchor.value = { left: 120, top: 240 };
     });
     expect(cap.listPicker).toBeDefined();
-    const host = document.querySelector<HTMLElement>("[data-list-picker-panel]")!;
+    const host = present(document.querySelector<HTMLElement>("[data-list-picker-panel]"));
     expect(host.style.left).toBe("120px");
     expect(host.style.top).toBe("240px");
   });
@@ -209,8 +253,8 @@ describe("App wiring", () => {
     const { appState, picker } = renderApp(({ appState: state }) => {
       state.pickerOpen.value = true;
     });
-    const backdrop = document.querySelector<HTMLElement>("[data-list-picker-backdrop]")!;
-    const panel = document.querySelector<HTMLElement>("[data-list-picker-panel]")!;
+    const backdrop = present(document.querySelector<HTMLElement>("[data-list-picker-backdrop]"));
+    const panel = present(document.querySelector<HTMLElement>("[data-list-picker-panel]"));
     expect(backdrop).toBeTruthy();
     expect(Number(backdrop.style.zIndex)).toBe(UI_LAYER.modal);
     expect(Number(panel.style.zIndex)).toBe(UI_LAYER.modal);
@@ -259,7 +303,7 @@ describe("App wiring", () => {
       appState.pickerAnchor.value = { left: 80, top: 160 };
     });
     expect(cap.folderPicker).toBeDefined();
-    const host = document.querySelector<HTMLElement>("[data-folder-picker-panel]")!;
+    const host = present(document.querySelector<HTMLElement>("[data-folder-picker-panel]"));
     expect(host.style.left).toBe("80px");
     expect(host.style.top).toBe("160px");
   });
@@ -268,8 +312,8 @@ describe("App wiring", () => {
     const { appState, folderPicker } = renderApp(({ appState: state }) => {
       state.folderPickerOpen.value = true;
     });
-    const backdrop = document.querySelector<HTMLElement>("[data-folder-picker-backdrop]")!;
-    const panel = document.querySelector<HTMLElement>("[data-folder-picker-panel]")!;
+    const backdrop = present(document.querySelector<HTMLElement>("[data-folder-picker-backdrop]"));
+    const panel = present(document.querySelector<HTMLElement>("[data-folder-picker-panel]"));
     expect(backdrop).toBeTruthy();
     expect(Number(backdrop.style.zIndex)).toBe(UI_LAYER.modal);
     expect(Number(panel.style.zIndex)).toBe(UI_LAYER.modal);
@@ -318,13 +362,13 @@ describe("OverlayBinding", () => {
       />,
     );
     // Not hovered: no tooltip, overlay hidden.
-    expect(cap.overlay!.screenName).toBe("alice");
-    expect(cap.overlay!.tooltip).toBeNull();
-    expect(cap.overlay!.visible).toBe(false);
+    expect(present(cap.overlay).screenName).toBe("alice");
+    expect(present(cap.overlay).tooltip).toBeNull();
+    expect(present(cap.overlay).visible).toBe(false);
 
     hovered.value = true;
-    await waitFor(() => expect(cap.overlay!.tooltip).toBe(FIRST_HOVER_TIP));
-    expect(cap.overlay!.visible).toBe(true);
+    await waitFor(() => expect(present(cap.overlay).tooltip).toBe(FIRST_HOVER_TIP));
+    expect(present(cap.overlay).visible).toBe(true);
 
     fn(cap.overlay, "onToggle")();
     expect(onToggle).toHaveBeenCalled();
@@ -345,7 +389,7 @@ describe("OverlayBinding", () => {
       />,
     );
     await waitFor(() => expect(coach.tryShowTip).toHaveBeenCalledWith("first-hover"));
-    expect(cap.overlay!.tooltip).toBeNull();
+    expect(present(cap.overlay).tooltip).toBeNull();
   });
 
   it("shows the first-use tip when the visible overlay receives keyboard focus", async () => {
@@ -364,7 +408,7 @@ describe("OverlayBinding", () => {
       />,
     );
     fn(cap.overlay, "onFocusChange")(true);
-    await waitFor(() => expect(cap.overlay!.tooltip).toBe(FIRST_HOVER_TIP));
+    await waitFor(() => expect(present(cap.overlay).tooltip).toBe(FIRST_HOVER_TIP));
   });
 
   it("is visible in select mode and needs no coach", () => {
@@ -378,8 +422,8 @@ describe("OverlayBinding", () => {
         onToggle={vi.fn()}
       />,
     );
-    expect(cap.overlay!.visible).toBe(true); // selectMode forces visibility
-    expect(cap.overlay!.tooltip).toBeNull(); // no coach → no tip path
+    expect(present(cap.overlay).visible).toBe(true); // selectMode forces visibility
+    expect(present(cap.overlay).tooltip).toBeNull(); // no coach → no tip path
   });
 
   it("wires onSave through to the overlay so the post can be filed without j/k", () => {
@@ -409,14 +453,14 @@ describe("OverlayBinding", () => {
       />,
     );
     const beforeBob = cap.overlay;
-    expect(beforeBob!.selected).toBe(false);
+    expect(present(beforeBob).selected).toBe(false);
 
     selection.toggle(author("bob"));
     await Promise.resolve();
     expect(cap.overlay).toBe(beforeBob);
 
     selection.toggle(author("alice"));
-    await waitFor(() => expect(cap.overlay!.selected).toBe(true));
+    await waitFor(() => expect(present(cap.overlay).selected).toBe(true));
   });
 
   it("does not set a tip if it unmounts before the coach resolves", async () => {

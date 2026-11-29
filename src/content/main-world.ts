@@ -1,3 +1,4 @@
+import { isRecord } from "@/core/is-record";
 import {
   PAGE_ACTIVATE_CHANNEL,
   PAGE_ACTIVATE_READY,
@@ -11,9 +12,7 @@ import {
 // oxlint-disable-next-line unicorn/require-module-specifiers -- required module marker.
 export {};
 
-function activate(el: Element): void {
-  const target = el as HTMLElement;
-
+function activate(target: Element): void {
   // Scroll only when off-screen: re-centering a visible target jolts the
   // timeline and can scroll the page under the open #layers dropdown.
   const pre = target.getBoundingClientRect();
@@ -65,30 +64,29 @@ document.documentElement.setAttribute(PAGE_ACTIVATE_READY, "1");
 
 window.addEventListener("message", (event) => {
   if (event.source !== window) return;
-  const data = event.data as {
-    channel?: string;
-    id?: string;
-    requestId?: string;
-    type?: string;
-  } | null;
+  const data: unknown = event.data;
+  if (!isRecord(data)) return;
+  const { channel, id, requestId, type } = data;
   if (
-    data?.channel !== PAGE_ACTIVATE_CHANNEL ||
-    data.type !== PAGE_ACTIVATE_REQUEST ||
-    !data.id ||
-    !data.requestId
+    channel !== PAGE_ACTIVATE_CHANNEL ||
+    type !== PAGE_ACTIVATE_REQUEST ||
+    typeof id !== "string" ||
+    !id ||
+    typeof requestId !== "string" ||
+    !requestId
   ) {
     return;
   }
 
   const target = [...document.querySelectorAll(`[${PAGE_ACTIVATE_TARGET}]`)].find(
-    (el) => el.getAttribute(PAGE_ACTIVATE_TARGET) === data.id,
+    (el) => el.getAttribute(PAGE_ACTIVATE_TARGET) === id,
   );
   if (!target) {
     window.postMessage(
       {
         channel: PAGE_ACTIVATE_CHANNEL,
         ok: false,
-        requestId: data.requestId,
+        requestId,
         type: PAGE_ACTIVATE_RESPONSE,
       },
       "*",
@@ -102,7 +100,7 @@ window.addEventListener("message", (event) => {
     {
       channel: PAGE_ACTIVATE_CHANNEL,
       ok: true,
-      requestId: data.requestId,
+      requestId,
       type: PAGE_ACTIVATE_RESPONSE,
     },
     "*",

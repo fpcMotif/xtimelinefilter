@@ -18,7 +18,7 @@ export function detectPlatform(nav: PlatformSource = navigator): Platform {
 /** "Alt+Shift+l" → ["Alt","Shift","L"] (or ["⌥","⇧","L"] on mac). */
 export function keycaps(combo: string, platform: Platform): string[] {
   return combo
-    .split("+")
+    .split(/\+(?!$)/)
     .filter(Boolean)
     .map((part) => {
       if (platform === "mac" && MAC_GLYPHS[part]) return MAC_GLYPHS[part];

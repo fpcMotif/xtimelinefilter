@@ -1,16 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import { mountFilterSurfaces } from "@/content/surface-mount";
 import { createFilterStore } from "@/core/filter-store";
+import { present, instanceOf } from "@/core/narrow";
 import { DEFAULT_SETTINGS, type LassoSettings, type SettingsStore } from "@/core/settings";
 
 /**
  * In-memory SettingsStore that mirrors createSettings' contract: get() resolves
  * the current snapshot, set() merges + notifies subscribers synchronously.
  */
-function fakeSettings(initial: Partial<LassoSettings> = {}): SettingsStore & {
-  snapshot: LassoSettings;
-} {
+function fakeSettings(initial: Partial<LassoSettings> = {}) {
   const subs = new Set<(s: LassoSettings) => void>();
   let snapshot: LassoSettings = { ...DEFAULT_SETTINGS, ...initial };
   return {
@@ -129,7 +128,7 @@ describe("mountFilterSurfaces", () => {
     const root = document.createElement("div");
     const settings: SettingsStore = {
       get: async () => DEFAULT_SETTINGS,
-      set: fail as SettingsStore["set"],
+      set: () => fail(),
       subscribe: () => () => {},
     };
     const manager = mountFilterSurfaces({
@@ -140,7 +139,7 @@ describe("mountFilterSurfaces", () => {
       inScope: () => true,
     });
     await flush();
-    const button = root.querySelector("[data-funnel-pill-root] button") as HTMLElement;
+    const button = instanceOf(HTMLElement, root.querySelector("[data-funnel-pill-root] button"));
     button.dispatchEvent(
       new PointerEvent("pointerdown", { clientX: 40, clientY: 60, bubbles: true }),
     );
@@ -179,9 +178,11 @@ describe("mountFilterSurfaces", () => {
     expect(pillIn(root)).toBeTruthy();
 
     // The pill reports a new position → settings.set called with pillPosition.
-    const onPositionChange = (root.querySelector("[data-funnel-pill-root] button") as HTMLElement)!;
+    const onPositionChange = present(
+      instanceOf(HTMLElement, root.querySelector("[data-funnel-pill-root] button")),
+    );
     expect(onPositionChange).toBeTruthy();
-    const pillButton = onPositionChange as HTMLButtonElement;
+    const pillButton = instanceOf(HTMLButtonElement, onPositionChange);
     pillButton.dispatchEvent(
       new PointerEvent("pointerdown", {
         clientX: 40,
@@ -204,11 +205,9 @@ describe("mountFilterSurfaces", () => {
       }),
     );
     expect(settings.set).toHaveBeenCalled();
-    const posCall = (settings.set as ReturnType<typeof vi.fn>).mock.calls.find(
-      (c) => "pillPosition" in (c[0] as object),
-    );
+    const posCall = settings.set.mock.calls.find((c) => "pillPosition" in c[0]);
     expect(posCall).toBeTruthy();
-    const pos = (posCall![0] as { pillPosition: { x: number; y: number } }).pillPosition;
+    const pos = present(present(posCall)[0].pillPosition);
     expect(pos.x).toBeGreaterThan(40);
     expect(pos.y).toBeGreaterThan(60);
 
@@ -282,7 +281,7 @@ describe("mountFilterSurfaces", () => {
     });
     await flush();
 
-    (root.querySelector("[data-funnel-pill-root] button") as HTMLElement).click();
+    instanceOf(HTMLElement, root.querySelector("[data-funnel-pill-root] button")).click();
     await flush();
     expect(root.querySelector('[role="dialog"]')).toBeTruthy();
     expect(manager.dismiss()).toBe(true);
@@ -316,7 +315,7 @@ describe("mountFilterSurfaces", () => {
 
     // Outside-click on the backdrop (target === currentTarget) fires the palette's
     // onClose → the manager clears paletteOpen and re-renders it away.
-    const backdrop = root.querySelector('[role="presentation"]') as HTMLElement;
+    const backdrop = instanceOf(HTMLElement, root.querySelector('[role="presentation"]'));
     backdrop.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     expect(paletteIn(root)).toBeNull();
 

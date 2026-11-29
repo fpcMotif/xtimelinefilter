@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "bun:test";
 
 import type { TweetAuthor } from "@/core/selection-store";
 import { createSelectionStore } from "@/core/selection-store";

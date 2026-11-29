@@ -1,6 +1,8 @@
 // Shared test setup. Provides a minimal in-memory chrome.storage mock so units that
 // touch chrome.storage.local can run under happy-dom without the extension runtime.
-import { beforeEach, vi } from "vitest";
+import { beforeEach, vi } from "bun:test";
+
+import { installGlobal } from "./helpers/fakes";
 
 type Store = Record<string, unknown>;
 
@@ -32,9 +34,7 @@ function createStorageArea() {
 const local = createStorageArea();
 const sync = createStorageArea();
 
-globalThis.chrome = {
-  storage: { local, sync },
-} as unknown as typeof chrome;
+installGlobal("chrome", { storage: { local, sync } });
 
 beforeEach(() => {
   local.__reset();

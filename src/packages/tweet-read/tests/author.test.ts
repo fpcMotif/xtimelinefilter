@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "bun:test";
+
+import { instanceOf } from "@/core/narrow";
 
 import { author, getTweetType } from "../index";
 
@@ -8,7 +10,7 @@ function mount(html: string): HTMLElement {
   document.body.appendChild(host);
   return host;
 }
-const tweetEl = (html: string) => mount(html).querySelector("article") as Element;
+const tweetEl = (html: string) => instanceOf(Element, mount(html).querySelector("article"));
 
 afterEach(() => {
   document.body.innerHTML = "";
@@ -184,8 +186,10 @@ describe("author", () => {
   });
 
   it("returns null for a non-tweet element", () => {
-    const div = mount('<div data-testid="UserCell">who to follow</div>')
-      .firstElementChild as Element;
+    const div = instanceOf(
+      Element,
+      mount('<div data-testid="UserCell">who to follow</div>').firstElementChild,
+    );
     expect(author(div)).toBeNull();
   });
 });

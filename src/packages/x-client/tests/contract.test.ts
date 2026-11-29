@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "bun:test";
+
+import { fakeFetch } from "@tests/helpers/fakes";
 
 import type { TweetAuthor } from "@/core/selection-store";
 import { DomXListApi } from "@/packages/x-client/dom-api";
@@ -30,16 +32,17 @@ const config: GraphqlClientConfig = {
 const gqlCatalog = { resolve: async () => config.catalog, refresh: async () => config.catalog };
 const gqlFresh = (): XListApi =>
   new GraphqlXListApi(() => creds, {
-    fetch: (async () => jsonResponse({ data: { list: {} } })) as unknown as typeof fetch,
+    fetch: fakeFetch(async () => jsonResponse({ data: { list: {} } })),
     config,
     catalog: gqlCatalog,
   });
 const gqlMember = (): XListApi =>
   new GraphqlXListApi(() => creds, {
-    fetch: (async () =>
+    fetch: fakeFetch(async () =>
       jsonResponse({
         errors: [{ message: "User is already a member of this List." }],
-      })) as unknown as typeof fetch,
+      }),
+    ),
     config,
     catalog: gqlCatalog,
   });
@@ -67,8 +70,7 @@ const domFresh = (): XListApi => new DomXListApi(new Driver());
 const domMember = (): XListApi => new DomXListApi(new Driver([LIST.id]));
 
 // --- REST backend builders (ADR-0007 default — now enrolled in the shared contract) ---
-const restFetch = (res: () => Response): typeof fetch =>
-  (async () => res()) as unknown as typeof fetch;
+const restFetch = (res: () => Response): typeof fetch => fakeFetch(async () => res());
 const restFresh = (): XListApi =>
   new RestXListApi(
     restFetch(() => jsonResponse({})),
@@ -108,7 +110,7 @@ const backends = [
 
 describe.each(backends)("XListApi contract: $label", ({ evidence, fresh, member, removable }) => {
   it("declares the strength of its mutation receipt", () => {
-    expect(fresh().evidence).toBe(evidence);
+    expect(fresh().evidence).toBe<unknown>(evidence);
   });
   it("addMember resolves for a non-member", async () => {
     await expect(fresh().addMember(LIST, AUTHOR)).resolves.toBeUndefined();
