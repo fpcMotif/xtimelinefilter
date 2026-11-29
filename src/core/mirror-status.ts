@@ -29,7 +29,7 @@ export function parseMirrorStatus(raw: unknown): MirrorStatus | null {
     at < 0 ||
     typeof configId !== "string" ||
     configId.trim().length === 0 ||
-    [...configId].length > 256
+    Array.from(configId).length > 256
   )
     return null;
   return { ok, at, configId };
@@ -45,18 +45,18 @@ export function mirrorAgeLabel(at: number, now: number): string {
 
 export interface MirrorStatusStore {
   /** Publishes the last write outcome; fail-soft — never throws (ADR-0009: never load-bearing). */
-  publish(outcome: { ok: boolean; configId: string }): Promise<void>;
+  publish: (outcome: { ok: boolean; configId: string }) => Promise<void>;
   /** The last published status, or null when unset/unavailable/malformed. */
-  read(): Promise<MirrorStatus | null>;
+  read: () => Promise<MirrorStatus | null>;
   /** Watch accepted local-storage status changes. */
-  subscribe(cb: (status: MirrorStatus | null) => void): () => void;
+  subscribe: (cb: (status: MirrorStatus | null) => void) => () => void;
 }
 
 /** Worker-owned Mirror operations. Fakes model status delivery, never storage. */
 export interface MirrorStatusPort {
-  report(outcome: { ok: boolean; configId: string }): Promise<void>;
-  read(): Promise<MirrorStatus | null>;
-  subscribe(cb: (status: MirrorStatus | null) => void): () => void;
+  report: (outcome: { ok: boolean; configId: string }) => Promise<void>;
+  read: () => Promise<MirrorStatus | null>;
+  subscribe: (cb: (status: MirrorStatus | null) => void) => () => void;
 }
 
 export function createWorkerMirrorStatusPort(): MirrorStatusPort {

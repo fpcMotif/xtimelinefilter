@@ -15,8 +15,8 @@ import type { Credentials, XListApi } from "./types";
 /** Runtime-only collaborators. Concrete backend wiring stays here. */
 export interface XListApiRuntime {
   fetch: typeof fetch;
-  credentials(): Credentials;
-  createPageDriver(): PageDriver;
+  credentials: () => Credentials;
+  createPageDriver: () => PageDriver;
   /**
    * Query-id source for the GraphQL backend. Defaults to a resolver that scrapes
    * fresh ids from X's current bundles (memory-cached here; the extension passes

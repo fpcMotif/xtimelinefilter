@@ -13,9 +13,9 @@ import type { Folder, PostCapture } from "@/packages/folders/types";
  */
 export interface FolderSource {
   /** Live (non-deleted) Folders for the Folder Picker. */
-  listFolders(): Promise<Folder[]>;
+  listFolders: () => Promise<Folder[]>;
   /** Which Folders already hold this post (so the picker can mark them). */
-  foldersHolding(statusId: string): Promise<string[]>;
+  foldersHolding: (statusId: string) => Promise<string[]>;
 }
 
 export type FolderPickerStatus = "loading" | "ready" | "empty" | "error";
@@ -55,8 +55,8 @@ export interface FolderPickerControllerDeps {
 
 export interface FolderPickerController {
   readonly view: ReadonlySignal<FolderPickerView>;
-  open(capture: PostCapture): Promise<void>;
-  act(intent: FolderPickerIntent): FolderPickerEffect;
+  open: (capture: PostCapture) => Promise<void>;
+  act: (intent: FolderPickerIntent) => FolderPickerEffect;
 }
 
 const clamp = (index: number, length: number): number =>

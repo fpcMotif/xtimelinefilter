@@ -68,8 +68,8 @@ export interface ReplicaPullResponse {
  * unchanged for an empty page.
  */
 export interface CollectionReplicaRemote {
-  push(mutations: readonly ReplicaMutation[]): Promise<ReplicaPushResponse>;
-  pull(params: { cursor: number; limit: number }): Promise<ReplicaPullResponse>;
+  push: (mutations: readonly ReplicaMutation[]) => Promise<ReplicaPushResponse>;
+  pull: (params: { cursor: number; limit: number }) => Promise<ReplicaPullResponse>;
 }
 
 /** The current connection outcome visible to the Folders workshop. */
@@ -91,12 +91,12 @@ export interface CollectionReplicaConfig {
  * local-only.
  */
 export interface ReplicatedCollectionStore extends CollectionStore {
-  synchronizeReplica(
+  synchronizeReplica: (
     config: CollectionReplicaConfig,
     remote: CollectionReplicaRemote,
     signal?: AbortSignal,
-  ): Promise<CollectionReplicaStatus>;
-  replicaStatus(config: CollectionReplicaConfig): Promise<CollectionReplicaStatus>;
+  ) => Promise<CollectionReplicaStatus>;
+  replicaStatus: (config: CollectionReplicaConfig) => Promise<CollectionReplicaStatus>;
 }
 
 export function isReplicatedCollectionStore(

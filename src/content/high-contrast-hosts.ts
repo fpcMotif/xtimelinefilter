@@ -2,9 +2,9 @@ import type { SettingsStore } from "@/core/settings";
 
 export interface HighContrastHosts {
   /** Apply the current contrast mode now; returns an idempotent unregister. */
-  register(host: Element): () => void;
+  register: (host: Element) => () => void;
   /** Stop observing settings and release every host. */
-  dispose(): void;
+  dispose: () => void;
 }
 
 /**

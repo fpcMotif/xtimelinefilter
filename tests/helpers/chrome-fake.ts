@@ -27,8 +27,8 @@ type StorageChangeListener = (
 ) => void;
 
 interface OnChangedFake {
-  addListener(l: StorageChangeListener): void;
-  removeListener?(l: StorageChangeListener): void;
+  addListener: (l: StorageChangeListener) => void;
+  removeListener?: (l: StorageChangeListener) => void;
 }
 
 function chromeStorage(): object {

@@ -1,8 +1,8 @@
 /** Minimal storage surface we depend on — matches chrome.storage areas and our test mock. */
 export interface StorageLike {
-  get(keys?: string | string[] | null): Promise<Record<string, unknown>>;
-  set(items: Record<string, unknown>): Promise<void>;
-  remove?(keys: string | string[]): Promise<void>;
+  get: (keys?: string | string[] | null) => Promise<Record<string, unknown>>;
+  set: (items: Record<string, unknown>) => Promise<void>;
+  remove?: (keys: string | string[]) => Promise<void>;
 }
 
 /** Raw chrome.storage access for the background owner, tests, and non-extension fallback. */

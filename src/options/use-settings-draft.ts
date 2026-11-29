@@ -24,9 +24,9 @@ interface PendingClear {
 
 export interface ClearAttempt {
   /** Adopts defaults only when this clear still owns the settings authority. */
-  finish(): boolean;
+  finish: () => boolean;
   /** Retires this clear if it still owns the settings authority. */
-  abort(): void;
+  abort: () => void;
 }
 
 export interface SettingsDraft {
@@ -36,9 +36,9 @@ export interface SettingsDraft {
   latest: LassoSettings | null;
   loadError: boolean;
   saveError: boolean;
-  retry(): void;
-  patch(patch: SettingsPatch, onSaved?: () => void): void;
-  beginClear(): ClearAttempt;
+  retry: () => void;
+  patch: (patch: SettingsPatch, onSaved?: () => void) => void;
+  beginClear: () => ClearAttempt;
 }
 
 /**

@@ -16,7 +16,7 @@ type ScannerFactory = (
   root: Element,
   onTweet: (article: Element) => void,
   opts: { onTweetRemoved: (article: Element) => void },
-) => { start(): void; stop(): void };
+) => { start: () => void; stop: () => void };
 
 const CELLS = 4;
 

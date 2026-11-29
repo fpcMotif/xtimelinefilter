@@ -17,10 +17,10 @@ export interface HoverTrackerDeps {
 
 export interface HoverTracker {
   /** The sticky hover target if still attached, else the native-cursor fallback. */
-  targetTweet(): Element | null;
+  targetTweet: () => Element | null;
   /** Forgets `article` as the sticky target (call when it leaves the DOM). */
-  release(article: Element): void;
-  dispose(): void;
+  release: (article: Element) => void;
+  dispose: () => void;
 }
 
 function isElementTarget(target: unknown): target is Element {

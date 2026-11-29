@@ -18,17 +18,17 @@ export interface SurfaceMountDeps {
 
 export interface SurfaceManager {
   /** Re-read settings + scope and reconcile which surfaces are mounted. */
-  update(): void;
+  update: () => void;
   /** Current usable palette binding. The keyboard owns matching it. */
-  paletteHotkey(): string | null;
+  paletteHotkey: () => string | null;
   /** Toggle the palette when it is mounted. */
-  togglePalette(): boolean;
+  togglePalette: () => boolean;
   /** Whether the palette currently owns modal interaction. */
-  isPaletteOpen(): boolean;
+  isPaletteOpen: () => boolean;
   /** Close the highest visible filter surface. */
-  dismiss(): boolean;
+  dismiss: () => boolean;
   /** Tear every surface down and stop listening for changes. */
-  unmount(): void;
+  unmount: () => void;
 }
 
 /**

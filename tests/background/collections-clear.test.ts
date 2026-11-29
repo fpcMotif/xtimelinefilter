@@ -17,6 +17,9 @@ import type { CollectionStore, Folder, PostCapture } from "@/packages/folders/ty
 
 import { createMemoryArea } from "../helpers/chrome-fake";
 
+const byKey = (left: readonly string[], right: readonly string[]): number =>
+  (left[0] ?? "").localeCompare(right[0] ?? "");
+
 const TYPE = "lasso:collections";
 const STATUS = "1234567890";
 
@@ -59,7 +62,7 @@ describe("declared names this ticket registers", () => {
     // An exhaustive comparison, not spot checks: a key added to STORAGE_KEYS
     // later fails here until it is named, so nothing can be registered without
     // somebody deciding whether Clear should sweep it.
-    expect(Object.entries(STORAGE_KEYS).toSorted()).toEqual<unknown>(
+    expect(Object.entries(STORAGE_KEYS).toSorted(byKey)).toEqual<unknown>(
       [
         ["lists", "lasso:lists"],
         ["listUsage", "lasso:list-usage"],
@@ -72,7 +75,7 @@ describe("declared names this ticket registers", () => {
         ["graphqlCatalog", "lasso.graphqlCatalog.v2"],
         ["cacheObservation", "lasso:cache-observation"],
         ["destinationSecrets", "lasso:destination-secrets"],
-      ].toSorted(),
+      ].toSorted(byKey),
     );
     expect(COLLECTIONS_DATABASE).toBe("lasso:folders");
     // One source of truth: the package owns the database and storage-keys

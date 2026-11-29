@@ -11,17 +11,17 @@ export interface SocialPost {
 
 export interface SocialPostAdapter {
   readonly platform: SocialPlatform;
-  posts(doc?: Document): SocialPost[];
-  rootForTarget(target: EventTarget | null, doc?: Document): Element | null;
-  capture(root: Element): PostCapture;
-  identity(root: Element): string | null;
+  posts: (doc?: Document) => SocialPost[];
+  rootForTarget: (target: EventTarget | null, doc?: Document) => Element | null;
+  capture: (root: Element) => PostCapture;
+  identity: (root: Element) => string | null;
 }
 
 export interface TimelineCursor {
-  current(): Element | null;
-  move(direction: CursorDirection): Element | null;
-  observePointer(target: EventTarget | null): Element | null;
-  release(root: Element): void;
+  current: () => Element | null;
+  move: (direction: CursorDirection) => Element | null;
+  observePointer: (target: EventTarget | null) => Element | null;
+  release: (root: Element) => void;
 }
 
 const HOSTS: Record<SocialPlatform, readonly string[]> = {

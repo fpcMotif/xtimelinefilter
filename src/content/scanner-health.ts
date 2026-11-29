@@ -10,7 +10,7 @@ export interface ScannerHealthOptions {
 }
 
 export interface ScannerHealth {
-  record(mutations: number, matches: number): void;
+  record: (mutations: number, matches: number) => void;
 }
 
 export function createScannerHealth(opts: ScannerHealthOptions): ScannerHealth {

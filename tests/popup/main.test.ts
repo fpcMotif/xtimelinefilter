@@ -30,14 +30,14 @@ const { readSavedSummary } = vi.hoisted(() => ({ readSavedSummary: vi.fn() }));
 vi.mock("@/core/collections-summary", () => ({ readSavedSummary }));
 
 type PopupProps = {
-  queryState(): Promise<TabState>;
-  wake(): Promise<boolean>;
-  openOptions(): void;
-  mirrorStatus(): Promise<{ ok: boolean; at: number; configId: string } | null>;
-  subscribeMirrorStatus(
+  queryState: () => Promise<TabState>;
+  wake: () => Promise<boolean>;
+  openOptions: () => void;
+  mirrorStatus: () => Promise<{ ok: boolean; at: number; configId: string } | null>;
+  subscribeMirrorStatus: (
     cb: (status: { ok: boolean; at: number; configId: string } | null) => void,
-  ): () => void;
-  savedSummary(): Promise<{ folders: number; savedPosts: number } | null>;
+  ) => () => void;
+  savedSummary: () => Promise<{ folders: number; savedPosts: number } | null>;
 };
 
 function isPopupProps(value: unknown): value is PopupProps {

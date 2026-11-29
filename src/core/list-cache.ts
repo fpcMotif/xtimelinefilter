@@ -33,7 +33,7 @@ const isOwner = (value: unknown): value is Owner =>
   isRecord(value) &&
   positiveId(value.userId) &&
   typeof value.screenName === "string" &&
-  [...value.screenName].length <= 50;
+  Array.from(value.screenName).length <= 50;
 
 const sameOwner = (expected: Owner | null, actual: Owner | null): boolean =>
   expected === null ? actual === null : actual?.userId === expected.userId;
@@ -43,7 +43,7 @@ export const isCachedList = (value: unknown): value is XList =>
   positiveId(value.id) &&
   typeof value.name === "string" &&
   value.name.trim().length > 0 &&
-  [...value.name].length <= 100 &&
+  Array.from(value.name).length <= 100 &&
   (value.memberCount === undefined ||
     (typeof value.memberCount === "number" &&
       Number.isSafeInteger(value.memberCount) &&
@@ -69,9 +69,9 @@ export function parseCachedOwnerCatalog(value: unknown): CachedOwnerCatalog | nu
 
 export interface ListCache {
   /** Null means this Owner has never been loaded. Empty means X confirmed no Lists. */
-  cached(owner: Owner | null): Promise<XList[] | null>;
+  cached: (owner: Owner | null) => Promise<XList[] | null>;
   /** Replaces this Owner's cache with X's full answer, including an empty answer. */
-  refresh(owner: Owner | null): Promise<XList[]>;
+  refresh: (owner: Owner | null) => Promise<XList[]>;
 }
 
 export interface ListCacheOptions {
@@ -82,10 +82,10 @@ export interface ListCacheOptions {
 
 /** Worker-owned catalog operations. Fakes model cache behavior, never storage. */
 export interface ListCatalogPort {
-  read(owner: Owner): Promise<XList[] | null>;
-  all(): Promise<OwnerCatalog[]>;
-  begin(owner: Owner): Promise<CacheObservation>;
-  commit(owner: Owner, token: CacheObservation, lists: XList[]): Promise<XList[] | null>;
+  read: (owner: Owner) => Promise<XList[] | null>;
+  all: () => Promise<OwnerCatalog[]>;
+  begin: (owner: Owner) => Promise<CacheObservation>;
+  commit: (owner: Owner, token: CacheObservation, lists: XList[]) => Promise<XList[] | null>;
 }
 
 export function createWorkerListCatalogPort(): ListCatalogPort {

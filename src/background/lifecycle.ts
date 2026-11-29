@@ -19,8 +19,8 @@ export const UNINSTALL_FORM_URL =
   "https://github.com/fpcMotif/xtimelinefilter/issues/new?labels=uninstall-feedback&title=What%20made%20you%20remove%20Lasso%3F";
 
 export interface InstallApi {
-  createTab(url: string): void;
-  setUninstallURL(url: string): void;
+  createTab: (url: string) => void;
+  setUninstallURL: (url: string) => void;
 }
 
 export function handleInstalled(details: { reason: string }, api: InstallApi): void {

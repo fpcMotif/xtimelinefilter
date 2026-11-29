@@ -34,7 +34,7 @@ export interface ShortcutsSheetProps {
   /** The LIVE keymap — rebinds self-document (story beat 5). */
   keymap: KeyBinding[];
   platform: Platform;
-  onClose(): void;
+  onClose: () => void;
 }
 
 const styles = stylex.create({

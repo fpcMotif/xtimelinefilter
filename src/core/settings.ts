@@ -40,9 +40,9 @@ export {
 export type SettingsChangeOrigin = "local" | "external";
 
 export interface SettingsStore {
-  get(): Promise<LassoSettings>;
-  set(patch: SettingsPatch): Promise<LassoSettings>;
-  subscribe(cb: (settings: LassoSettings, origin?: SettingsChangeOrigin) => void): () => void;
+  get: () => Promise<LassoSettings>;
+  set: (patch: SettingsPatch) => Promise<LassoSettings>;
+  subscribe: (cb: (settings: LassoSettings, origin?: SettingsChangeOrigin) => void) => () => void;
 }
 
 type Listener = (settings: LassoSettings, origin?: SettingsChangeOrigin) => void;

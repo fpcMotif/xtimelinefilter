@@ -4,31 +4,31 @@ export type ActivationIntent = "silent" | "wake" | "select-mode";
 export type InitialActivationMode = "auto" | "on-demand";
 
 export interface ActivatedContentController {
-  wake(): void;
-  trySelectMode(): void;
+  wake: () => void;
+  trySelectMode: () => void;
 }
 
 export interface ActivationLifecycle {
-  setAwakeReporter(reporter: () => void): () => void;
+  setAwakeReporter: (reporter: () => void) => () => void;
 }
 
 export interface ContentActivationDeps {
-  install(lifecycle: ActivationLifecycle): Promise<ActivatedContentController>;
-  installDormantSelectMode(request: () => void): () => void;
-  readInitialMode(): Promise<InitialActivationMode>;
-  delay(ms: number): Promise<void>;
-  publishState(state: "asleep" | "awake"): void;
-  reportError(message: string, error: unknown): void;
+  install: (lifecycle: ActivationLifecycle) => Promise<ActivatedContentController>;
+  installDormantSelectMode: (request: () => void) => () => void;
+  readInitialMode: () => Promise<InitialActivationMode>;
+  delay: (ms: number) => Promise<void>;
+  publishState: (state: "asleep" | "awake") => void;
+  reportError: (message: string, error: unknown) => void;
   retryDelaysMs?: readonly number[];
 }
 
 export interface ContentActivation {
-  state(): BadgeActivationState;
+  state: () => BadgeActivationState;
   /** Resolve startup mode while leaving a dormant document immediately wakeable. */
-  initialize(): Promise<void>;
-  activate(intent: ActivationIntent): Promise<boolean>;
-  ensureDormantKeyboard(): void;
-  reannounce(): void;
+  initialize: () => Promise<void>;
+  activate: (intent: ActivationIntent) => Promise<boolean>;
+  ensureDormantKeyboard: () => void;
+  reannounce: () => void;
 }
 
 /** Owns content activation state, deferred intents, and badge restoration. */

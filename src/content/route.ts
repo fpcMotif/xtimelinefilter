@@ -136,21 +136,17 @@ const listeners = new Set<() => void>();
 function ensurePatched(): void {
   if (patched) return;
   patched = true;
-  const originalPushState = history.pushState;
-  const originalReplaceState = history.replaceState;
-  history.pushState = function patchedPushState(
-    this: History,
-    ...args: Parameters<History["pushState"]>
-  ) {
-    const result = originalPushState.apply(this, args);
+  const originalPushState = history.pushState.bind(history);
+  const originalReplaceState = history.replaceState.bind(history);
+  history.pushState = function patchedPushState(...args: Parameters<History["pushState"]>) {
+    const result = originalPushState(...args);
     for (const cb of listeners) cb();
     return result;
   };
   history.replaceState = function patchedReplaceState(
-    this: History,
     ...args: Parameters<History["replaceState"]>
   ) {
-    const result = originalReplaceState.apply(this, args);
+    const result = originalReplaceState(...args);
     for (const cb of listeners) cb();
     return result;
   };

@@ -173,27 +173,27 @@ export interface ReadFolderPageParams {
  * operation takes an account.
  */
 export interface CollectionStore {
-  createFolder(params: CreateFolderParams): Promise<Folder>;
-  listFolders(params: ListFoldersParams): Promise<Folder[]>;
-  renameFolder(params: RenameFolderParams): Promise<void>;
-  reorderFolders(params: ReorderFoldersParams): Promise<void>;
+  createFolder: (params: CreateFolderParams) => Promise<Folder>;
+  listFolders: (params: ListFoldersParams) => Promise<Folder[]>;
+  renameFolder: (params: RenameFolderParams) => Promise<void>;
+  reorderFolders: (params: ReorderFoldersParams) => Promise<void>;
   /** Soft-deletes the Folder and applies `disposition` to the posts it held. */
-  deleteFolder(params: DeleteFolderParams): Promise<void>;
+  deleteFolder: (params: DeleteFolderParams) => Promise<void>;
 
-  savePost(params: SavePostParams): Promise<SaveOutcome>;
+  savePost: (params: SavePostParams) => Promise<SaveOutcome>;
   /** Unfiling, never deleting: the post stays in every other Folder. */
-  removeFromFolder(params: RemoveFromFolderParams): Promise<void>;
+  removeFromFolder: (params: RemoveFromFolderParams) => Promise<void>;
   /** Terminal: takes the post's Folder rows and bookmark evidence with it. */
-  deleteSavedPost(params: DeleteSavedPostParams): Promise<void>;
-  getSavedPost(params: GetSavedPostParams): Promise<SavedPost | null>;
+  deleteSavedPost: (params: DeleteSavedPostParams) => Promise<void>;
+  getSavedPost: (params: GetSavedPostParams) => Promise<SavedPost | null>;
   /**
    * Which Folders already hold this post — what the picker shows so the user
    * never files a duplicate. Index-backed; a deleted Folder has no rows left.
    */
-  foldersHolding(params: FoldersHoldingParams): Promise<string[]>;
+  foldersHolding: (params: FoldersHoldingParams) => Promise<string[]>;
 
-  setNote(params: SetNoteParams): Promise<void>;
-  setTags(params: SetTagsParams): Promise<void>;
+  setNote: (params: SetNoteParams) => Promise<void>;
+  setTags: (params: SetTagsParams) => Promise<void>;
 
   /**
    * One row per account: a second account appends beside the first, and a fresh
@@ -201,11 +201,11 @@ export interface CollectionStore {
    * row is the latest reading of one account's state, so a retry that now
    * confirms must not leave an earlier `failed` standing.
    */
-  recordBookmarkEvidence(params: RecordBookmarkEvidenceParams): Promise<void>;
-  listBookmarkEvidence(params: ListBookmarkEvidenceParams): Promise<BookmarkEvidence[]>;
+  recordBookmarkEvidence: (params: RecordBookmarkEvidenceParams) => Promise<void>;
+  listBookmarkEvidence: (params: ListBookmarkEvidenceParams) => Promise<BookmarkEvidence[]>;
 
   /** Index-backed, never a scan. */
-  countFolder(params: CountFolderParams): Promise<number>;
+  countFolder: (params: CountFolderParams) => Promise<number>;
   /**
    * How many of this Folder's posts another live Folder ALSO holds — what a
    * delete confirmation needs to tell "tidy-up" from "lose a save" before the
@@ -214,18 +214,18 @@ export interface CollectionStore {
    * the same pair of indexes `deleteFolder`'s own orphan check already reads,
    * never the posts themselves.
    */
-  countFolderShared(params: CountFolderParams): Promise<number>;
+  countFolderShared: (params: CountFolderParams) => Promise<number>;
   /** Live (non-deleted) Folders. Index-backed, so the cap check is not a scan. */
-  countFolders(): Promise<number>;
+  countFolders: () => Promise<number>;
   /** Distinct posts, deduped by status id. Index-backed, never a scan. */
-  countSavedPosts(): Promise<number>;
+  countSavedPosts: () => Promise<number>;
   /** A bounded, ordered page. Never reads a whole Folder into memory. */
-  readFolderPage(params: ReadFolderPageParams): Promise<FolderPage>;
+  readFolderPage: (params: ReadFolderPageParams) => Promise<FolderPage>;
 
   /**
    * Releases whatever the implementation holds open. Privacy Clear calls this
    * before destroying the database — an open connection blocks the delete — and
    * a store is not expected to be usable afterwards.
    */
-  close(): void;
+  close: () => void;
 }

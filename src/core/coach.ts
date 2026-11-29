@@ -18,12 +18,12 @@ export type { TipId };
 
 /** Cosmetic, fail-soft onboarding and decaying hints. */
 export interface Coach {
-  isOnboarded(): Promise<boolean>;
-  markOnboarded(): Promise<void>;
-  recordAssign(): Promise<void>;
-  hintsActive(): Promise<boolean>;
-  tryShowTip(id: TipId, max?: number): Promise<boolean>;
-  replayIntro(): Promise<void>;
+  isOnboarded: () => Promise<boolean>;
+  markOnboarded: () => Promise<void>;
+  recordAssign: () => Promise<void>;
+  hintsActive: () => Promise<boolean>;
+  tryShowTip: (id: TipId, max?: number) => Promise<boolean>;
+  replayIntro: () => Promise<void>;
 }
 
 type RunCommand = (command: CoachCommand) => Promise<CoachCommandResult>;

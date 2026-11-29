@@ -30,8 +30,8 @@ export interface AppState {
   pickerAnchor: Signal<PickerAnchor | null>;
   running: Signal<RunningAssign | null>;
   /** True while a true modal owns Lasso's keyboard commands. */
-  modalOpen(): boolean;
-  handleEscape(): boolean;
+  modalOpen: () => boolean;
+  handleEscape: () => boolean;
 }
 
 export function createAppState(selection: SelectionStore): AppState {

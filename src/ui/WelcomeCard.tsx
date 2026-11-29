@@ -9,8 +9,8 @@ import { tokens } from "@/ui/tokens.stylex";
 import { useFocusTrap } from "@/ui/use-focus-trap";
 
 export interface WelcomeCardProps {
-  onTrySelectMode(): void;
-  onSkip(): void;
+  onTrySelectMode: () => void;
+  onSkip: () => void;
 }
 
 const styles = stylex.create({

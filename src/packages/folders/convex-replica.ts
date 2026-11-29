@@ -11,8 +11,8 @@ import type { BookmarkEvidence, Folder, FolderMembership, SavedPost } from "./ty
 
 /** The two Convex calls needed by the Folder replica seam. */
 export interface ConvexReplicaCalls {
-  mutation(ref: unknown, args: Record<string, unknown>): Promise<unknown>;
-  query(ref: unknown, args: Record<string, unknown>): Promise<unknown>;
+  mutation: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+  query: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
 }
 
 /** Opaque generated function references; only replica-client sees Convex codegen. */

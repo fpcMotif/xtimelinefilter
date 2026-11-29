@@ -26,7 +26,7 @@ export function activeCriteriaCount(state: FilterState): number {
 export interface PaletteItem {
   id: string;
   label: string;
-  run(store: FilterStore): void;
+  run: (store: FilterStore) => void;
 }
 
 const MODE_VERB: Record<Exclude<FilterMode, "off">, string> = { only: "Only", hide: "Hide" };

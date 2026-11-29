@@ -8,8 +8,8 @@ export type SenderCapability = "options" | "popup" | "x-content" | "social-conte
 /** Minimal runtime identity; injected so the classifier has no global dependency. */
 export interface SenderRuntime {
   id: string;
-  getURL(path: string): string;
-  getManifest(): {
+  getURL: (path: string) => string;
+  getManifest: () => {
     options_ui?: { page?: unknown };
     action?: { default_popup?: unknown };
   };

@@ -89,9 +89,9 @@ const ARROW_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 type Position = { x: number; y: number };
 
 interface DragSession {
-  dispose(): void;
+  dispose: () => void;
   /** Cancelled drags neither persist nor suppress their trailing click. */
-  cancel(): void;
+  cancel: () => void;
 }
 
 export interface FunnelPillProps {

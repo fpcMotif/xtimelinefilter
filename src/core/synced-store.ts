@@ -11,9 +11,9 @@ import { watchStorageKey } from "@/core/storage-sync";
  */
 export interface SyncedStore<T> {
   /** The latest optimistic or confirmed value. */
-  current(): T;
+  current: () => T;
   /** Read storage once and merge over defaults; idempotent (later calls are no-ops). */
-  hydrate(): Promise<void>;
+  hydrate: () => Promise<void>;
   /**
    * Update the cache synchronously, then write to storage in invocation order
    * (STRICT — may reject). A rejection restores confirmed authority, never an
@@ -23,9 +23,9 @@ export interface SyncedStore<T> {
    * Resolves to the authority when this ordered write settles. When supplied,
    * `expectedAuthority` cancels the persistence if newer authority won first.
    */
-  write(next: T, expectedAuthority?: T): Promise<T>;
+  write: (next: T, expectedAuthority?: T) => Promise<T>;
   /** Watch another context's accepted transition. The idempotent disposer stops it. */
-  onExternalChange(cb: (next: T, previous: T) => void): () => void;
+  onExternalChange: (cb: (next: T, previous: T) => void) => () => void;
 }
 
 /** A non-null, non-array object — the only values {@link syncedStore} merges one level deep. */

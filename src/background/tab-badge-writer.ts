@@ -15,8 +15,8 @@ export interface BadgePresentation {
 }
 
 export interface TabBadgeWriterApi {
-  currentTopDocumentId(tabId: number): Promise<string | undefined>;
-  write(tabId: number, presentation: BadgePresentation): Promise<void>;
+  currentTopDocumentId: (tabId: number) => Promise<string | undefined>;
+  write: (tabId: number, presentation: BadgePresentation) => Promise<void>;
 }
 
 /**

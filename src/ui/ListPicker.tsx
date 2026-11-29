@@ -34,9 +34,9 @@ import { useSignalValue } from "./use-signal-value";
 
 export interface ListPickerProps {
   picker: PickerController;
-  onEffect(effect: Exclude<PickerEffect, null>): void;
-  onCancel(): void;
-  onCreateList(): void;
+  onEffect: (effect: Exclude<PickerEffect, null>) => void;
+  onCancel: () => void;
+  onCreateList: () => void;
 }
 
 const pulse = stylex.keyframes({
@@ -558,7 +558,7 @@ function OwnerTabs({ view, picker }: { view: PickerView; picker: PickerControlle
   );
 }
 
-function GroupedRows({ view, onChoose }: { view: PickerView; onChoose(rowKey: string): void }) {
+function GroupedRows({ view, onChoose }: { view: PickerView; onChoose: (rowKey: string) => void }) {
   let flatIndex = -1;
   return (
     <>
@@ -592,7 +592,7 @@ function Row({
   row: PickerRow;
   active: boolean;
   allAccounts: boolean;
-  onChoose(rowKey: string): void;
+  onChoose: (rowKey: string) => void;
 }) {
   const writable = row.access.kind === "writable";
   const choose = (): void => {
@@ -670,7 +670,7 @@ function Skeletons() {
   );
 }
 
-function ErrorState({ kind, onRetry }: { kind: PickerErrorKind; onRetry(): void }) {
+function ErrorState({ kind, onRetry }: { kind: PickerErrorKind; onRetry: () => void }) {
   const reason =
     kind === "rate-limited"
       ? PICKER_ERROR_RATE_LIMITED
@@ -700,7 +700,7 @@ function ErrorState({ kind, onRetry }: { kind: PickerErrorKind; onRetry(): void 
   );
 }
 
-function EmptyState({ onCreate }: { onCreate(): void }) {
+function EmptyState({ onCreate }: { onCreate: () => void }) {
   return (
     <div {...stylex.props(styles.centerContainer)}>
       <p {...stylex.props(styles.errorTitle)}>{EMPTY_TITLE}</p>
@@ -718,8 +718,8 @@ function NoMatch({
   onCreate,
 }: {
   query: string;
-  onClear(): void;
-  onCreate(): void;
+  onClear: () => void;
+  onCreate: () => void;
 }) {
   const q = query.trim();
   return (

@@ -17,13 +17,13 @@ import { createApiHostFailover } from "./x-http";
 export interface XPageClient {
   /** Snapshot one mutation adapter at the start of a user action. */
   readonly lists: XListApiSource;
-  ownedLists(): Promise<XList[]>;
-  membershipListIds(screenName: string): Promise<string[] | null>;
-  mute(screenName: string): Promise<void>;
-  unmute(screenName: string): Promise<void>;
-  block(screenName: string): Promise<void>;
+  ownedLists: () => Promise<XList[]>;
+  membershipListIds: (screenName: string) => Promise<string[] | null>;
+  mute: (screenName: string) => Promise<void>;
+  unmute: (screenName: string) => Promise<void>;
+  block: (screenName: string) => Promise<void>;
   /** Stop observing backend settings. Safe to call more than once. */
-  dispose(): void;
+  dispose: () => void;
 }
 
 export interface XPageClientOptions {
@@ -32,9 +32,9 @@ export interface XPageClientOptions {
   /** Worker-owned cache adapter; content owns the Chrome protocol boundary. */
   graphqlCache: GraphqlCatalogCache;
   /** Content knows how to find a Tweet's shared caret. */
-  findAuthorCaret(screenName: string): Element | null;
+  findAuthorCaret: (screenName: string) => Element | null;
   /** Content owns the keyboard-safe synthetic Escape policy. */
-  dispatchSyntheticEscape(target: Document | Element): void;
+  dispatchSyntheticEscape: (target: Document | Element) => void;
   /** Test seam; production uses the page's same-origin fetch. */
   fetch?: typeof fetch;
   /** Test seam; production reads the current document's ct0 cookie. */

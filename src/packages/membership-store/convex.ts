@@ -19,8 +19,8 @@ const RECORD_ASSIGN_BATCH_SIZE = 256;
 
 /** The Convex calls the store needs — the real ConvexClient satisfies this structurally. */
 export interface ConvexCalls {
-  mutation(ref: unknown, args: Record<string, unknown>): Promise<unknown>;
-  query(ref: unknown, args: Record<string, unknown>): Promise<unknown>;
+  mutation: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
+  query: (ref: unknown, args: Record<string, unknown>) => Promise<unknown>;
 }
 
 /** Opaque `api.membership.*` function references (kept untyped so src/ doesn't import convex/_generated). */

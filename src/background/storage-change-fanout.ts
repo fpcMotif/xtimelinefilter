@@ -2,20 +2,20 @@ import type { StorageChangedMessage } from "@/core/protocol";
 
 export interface StorageChangeFanoutDeps {
   runtime: {
-    sendMessage(message: StorageChangedMessage): Promise<unknown>;
+    sendMessage: (message: StorageChangedMessage) => Promise<unknown>;
   };
   tabs: {
-    query(queryInfo: chrome.tabs.QueryInfo): Promise<chrome.tabs.Tab[]>;
-    sendMessage(
+    query: (queryInfo: chrome.tabs.QueryInfo) => Promise<chrome.tabs.Tab[]>;
+    sendMessage: (
       tabId: number,
       message: StorageChangedMessage,
       options: { frameId: number },
-    ): Promise<unknown>;
+    ) => Promise<unknown>;
   };
 }
 
 export interface StorageChangeFanout {
-  publish(change: StorageChangedMessage): void;
+  publish: (change: StorageChangedMessage) => void;
 }
 
 /**

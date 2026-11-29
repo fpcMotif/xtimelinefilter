@@ -7,7 +7,7 @@ import { buildPaletteItems, type PaletteItem } from "@/core/filter-projection";
 import type { FilterStore } from "@/core/filter-store";
 import { UI_LAYER } from "@/ui/layers";
 import { tokens } from "@/ui/tokens.stylex";
-import { focusWithoutScroll, scrollIntoViewWithin, useFocusTrap } from "@/ui/use-focus-trap";
+import { scrollIntoViewWithin, useFocusTrap } from "@/ui/use-focus-trap";
 import { useSignalValue } from "@/ui/use-signal-value";
 
 const styles = stylex.create({
@@ -138,46 +138,34 @@ export interface FilterPaletteProps {
  * Honors the host's `data-hc` (styling lives in styles.css) and never sets
  * innerHTML from page data (ADR-0003) — labels are static catalog strings.
  */
-export function FilterPalette({
+export function FilterPalette({ open, ...props }: FilterPaletteProps): preact.JSX.Element | null {
+  return open ? <PaletteDialog {...props} /> : null;
+}
+
+function PaletteDialog({
   store,
-  open,
   onClose,
   conduct,
-}: FilterPaletteProps): preact.JSX.Element | null {
+}: Omit<FilterPaletteProps, "open">): preact.JSX.Element {
   const cmd = conduct ?? ((exec: (s: FilterStore) => void) => exec(store));
   const state = useSignalValue(store.state);
   const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
+  const [highlight, setHighlight] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listboxRef = useRef<HTMLUListElement>(null);
-  useFocusTrap(dialogRef, open);
+  useFocusTrap(dialogRef, true);
 
   const matches = useMemo(
     () => buildPaletteItems(state).filter((item) => fuzzyMatch(query, item.label)),
     [state, query],
   );
-
-  // Reset the query/highlight each time the palette opens; focus the input.
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActive(0);
-    focusWithoutScroll(inputRef.current);
-  }, [open]);
-
-  // Keep the highlight within the (shrinking) match list.
-  useEffect(() => {
-    setActive((a) => (matches.length === 0 ? 0 : Math.min(a, matches.length - 1)));
-  }, [matches.length]);
+  const active = matches.length === 0 ? 0 : Math.min(highlight, matches.length - 1);
 
   // Keep the highlighted command visible without scrolling the host timeline.
   useEffect(() => {
     const item = matches[active];
     scrollIntoViewWithin(listboxRef.current, activeOption(listboxRef.current, item));
   }, [active, matches]);
-
-  if (!open) return null;
 
   function run(item: PaletteItem | undefined) {
     if (!item) return;
@@ -195,13 +183,13 @@ export function FilterPalette({
     if (e.key === "ArrowDown") {
       e.preventDefault();
       e.stopPropagation();
-      setActive((a) => (matches.length === 0 ? 0 : (a + 1) % matches.length));
+      setHighlight(matches.length === 0 ? 0 : (active + 1) % matches.length);
       return;
     }
     if (e.key === "ArrowUp") {
       e.preventDefault();
       e.stopPropagation();
-      setActive((a) => (matches.length === 0 ? 0 : (a - 1 + matches.length) % matches.length));
+      setHighlight(matches.length === 0 ? 0 : (active - 1 + matches.length) % matches.length);
       return;
     }
     if (e.key === "Enter") {
@@ -233,7 +221,6 @@ export function FilterPalette({
         {...stylex.props(styles.dialog)}
       >
         <input
-          ref={inputRef}
           type="text"
           role="combobox"
           aria-label="Filter command palette"
@@ -245,7 +232,7 @@ export function FilterPalette({
           value={query}
           onInput={(e) => {
             setQuery(e.currentTarget.value);
-            setActive(0);
+            setHighlight(0);
           }}
           onKeyDown={onKeyDown}
           {...stylex.props(styles.input)}
@@ -266,7 +253,7 @@ export function FilterPalette({
               tabindex={-1}
               aria-selected={i === active}
               data-active={i === active}
-              onMouseEnter={() => setActive(i)}
+              onMouseEnter={() => setHighlight(i)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => run(item)}
               onKeyDown={(event) => {

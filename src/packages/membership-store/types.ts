@@ -91,20 +91,24 @@ export interface CompleteCatalogSnapshot {
  */
 export interface MembershipStore {
   /** Mirror the changes from one assign/undo run, stamped with the acting Owner. */
-  recordAssign(owner: Owner, list: XList, observation: ObservedMembershipChanges): Promise<void>;
+  recordAssign: (
+    owner: Owner,
+    list: XList,
+    observation: ObservedMembershipChanges,
+  ) => Promise<void>;
   /** Mirror X's truth for one Account: the Owner's Lists that currently contain them. */
-  reconcileAuthor(
+  reconcileAuthor: (
     owner: Owner,
     person: MembershipPerson,
     snapshot: ObservedMembershipSnapshot,
-  ): Promise<void>;
+  ) => Promise<void>;
   /** Replace this Owner's catalog unless a newer complete answer already won. */
-  replaceCatalog(owner: Owner, snapshot: CompleteCatalogSnapshot): Promise<void>;
+  replaceCatalog: (owner: Owner, snapshot: CompleteCatalogSnapshot) => Promise<void>;
   /** Live cached reads. Errors stay inside the adapter. Disposer is idempotent. */
-  observe(subject: MembershipSubject, emit: (snapshot: MirrorSnapshot) => void): () => void;
+  observe: (subject: MembershipSubject, emit: (snapshot: MirrorSnapshot) => void) => () => void;
 }
 
 /** Read-only Mirror health check. Kept beside the store so callers never know its transport. */
 export interface MembershipStoreProbe {
-  probe(config: { url: string; deviceKey: string }): Promise<void>;
+  probe: (config: { url: string; deviceKey: string }) => Promise<void>;
 }

@@ -4,8 +4,8 @@ import { STORAGE_KEYS } from "@/core/storage-keys";
 export const LIST_USAGE_PREFIX = `${STORAGE_KEYS.listUsage}:`;
 
 export interface ListUsage {
-  record(ownerUserId: string, listId: string): Promise<void>;
-  recentIds(ownerUserId: string, limit: number): Promise<string[]>;
+  record: (ownerUserId: string, listId: string) => Promise<void>;
+  recentIds: (ownerUserId: string, limit: number) => Promise<string[]>;
 }
 
 /** Worker-owned usage operations. Fakes model picker history, never storage. */

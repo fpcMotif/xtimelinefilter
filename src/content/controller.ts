@@ -64,17 +64,17 @@ const fireAndForget = (operation: () => Promise<unknown>): void => {
 export type AssignSource = "pointer" | "keyboard";
 
 export interface QuickActions {
-  mute(screenName: string): Promise<void>;
-  unmute(screenName: string): Promise<void>;
+  mute: (screenName: string) => Promise<void>;
+  unmute: (screenName: string) => Promise<void>;
   /** "hidden" on success, "unavailable" when X offers no "not interested" here (silent no-op). */
-  notInterested(tweetEl: Element): Promise<"hidden" | "unavailable">;
-  block?(screenName: string): Promise<void>;
+  notInterested: (tweetEl: Element) => Promise<"hidden" | "unavailable">;
+  block?: (screenName: string) => Promise<void>;
 }
 
 export interface TargetResolver {
   /** Author of the hovered (fallback: j/k-focused) post. */
-  author(): TweetAuthor | null;
-  tweet(): Element | null;
+  author: () => TweetAuthor | null;
+  tweet: () => Element | null;
 }
 
 export interface PickerAnchorResolver {
@@ -116,7 +116,7 @@ export interface ControllerDeps {
   filterInScope?: () => boolean;
   quick: QuickActions;
   target: TargetResolver;
-  openUrl(url: string): void;
+  openUrl: (url: string) => void;
   /** Caret-anchoring for keyboard-driven opens (story beat 6). */
   anchorFor?: PickerAnchorResolver;
   /** Platform-specific durable reader; X's Tweet capture remains the default. */
@@ -134,32 +134,32 @@ export interface ControllerDeps {
  */
 export interface LassoController {
   /** Sync command entry for the keyboard layer; false = not consumed, leave for X. */
-  command(cmd: CommandId): boolean;
+  command: (cmd: CommandId) => boolean;
   /**
    * Conduct one in-page Filter command (cycle a criterion, reveal, show-all, …)
    * behind a fail-open wall: a throwing command is swallowed so a filter failure
    * can never break or alter the assign/undo flow (ADR-0010 — the Filter is never
    * load-bearing). No-op when no filter store is wired.
    */
-  filterCommand(run: (filter: FilterStore) => void): void;
-  openPicker(source?: AssignSource): void;
+  filterCommand: (run: (filter: FilterStore) => void) => void;
+  openPicker: (source?: AssignSource) => void;
   /** Runs only a Picker-approved assignment. */
-  pickerEffect(effect: Exclude<PickerEffect, null>): Promise<void>;
+  pickerEffect: (effect: Exclude<PickerEffect, null>) => Promise<void>;
   /** Opens the Folder Picker with the captured post under the cursor / j/k focus. */
-  openFolderPicker(): void;
+  openFolderPicker: () => void;
   /**
    * Opens the Folder Picker for a concrete article (per-post overlay). Bypasses
    * hover/j-k target resolution so save works on thread pages where focus fails.
    */
-  openFolderPickerForArticle(article: Element): void;
+  openFolderPickerForArticle: (article: Element) => void;
   /** Runs only a Folder Picker-approved save. */
-  folderPickerEffect(effect: Exclude<FolderPickerEffect, null>): Promise<void>;
-  stopRun(): void;
-  toggleSelect(author: TweetAuthor): void;
-  trySelectMode(): void;
-  skipWelcome(): void;
-  wake(): void;
-  reportBreakage(): void;
+  folderPickerEffect: (effect: Exclude<FolderPickerEffect, null>) => Promise<void>;
+  stopRun: () => void;
+  toggleSelect: (author: TweetAuthor) => void;
+  trySelectMode: () => void;
+  skipWelcome: () => void;
+  wake: () => void;
+  reportBreakage: () => void;
 }
 
 export function createLassoController(deps: ControllerDeps): LassoController {
@@ -507,14 +507,14 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   }
 
   interface QuickActionOptions<T> {
-    attempt(): Promise<T>;
+    attempt: () => Promise<T>;
     /** Runs on success before the toast. Returns the undo it armed, if any. */
-    onOk?(result: T): UndoHandle | undefined;
+    onOk?: (result: T) => UndoHandle | undefined;
     /** null = stay fully silent (no success, no failure copy applies here). */
-    successToast(result: T, armed: UndoHandle | undefined): ToastSpec | null;
+    successToast: (result: T, armed: UndoHandle | undefined) => ToastSpec | null;
     failTitle: string;
     /** Absent = the no-retry variant (danger toast with no actions). */
-    retry?(): void;
+    retry?: () => void;
   }
 
   /** Shared try/catch → toast → undo-or-retry shape behind mute/unmute/block/hide. */

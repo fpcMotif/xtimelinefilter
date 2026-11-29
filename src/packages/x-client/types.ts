@@ -65,13 +65,13 @@ export interface XListApi {
   /** Strength of this adapter's mutation receipt. */
   readonly evidence: MutationEvidence;
   /** Adds the author to the list; throws {@link XApiError} on failure. */
-  addMember(list: XList, author: TweetAuthor): Promise<void>;
-  removeMember(list: XList, author: TweetAuthor): Promise<void>;
+  addMember: (list: XList, author: TweetAuthor) => Promise<void>;
+  removeMember: (list: XList, author: TweetAuthor) => Promise<void>;
 }
 
 /** Supplies one stable adapter for each user-initiated membership run. */
 export interface XListApiSource {
-  snapshot(): XListApi;
+  snapshot: () => XListApi;
 }
 
 /** Base URL plus the static, complete fallback catalog. */

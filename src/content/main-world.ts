@@ -7,11 +7,6 @@ import {
   PAGE_ACTIVATE_TARGET,
 } from "@/core/protocol";
 
-// Injected as the MAIN-world content script (manifest `world: "MAIN"`); the
-// empty export makes this an ES module so it can be dynamically imported in tests.
-// oxlint-disable-next-line unicorn/require-module-specifiers -- required module marker.
-export {};
-
 function activate(target: Element): void {
   // Scroll only when off-screen: re-centering a visible target jolts the
   // timeline and can scroll the page under the open #layers dropdown.

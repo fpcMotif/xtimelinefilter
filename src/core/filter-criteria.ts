@@ -32,7 +32,7 @@ export interface CriterionDef {
   /** Short label for the palette's "Only · …" / "Hide · …" rows. */
   short: string;
   /** Whether a post's facets satisfy this criterion under the given filter state. */
-  matches(facets: Facets, state: FilterState): boolean;
+  matches: (facets: Facets, state: FilterState) => boolean;
 }
 
 export function isLinkDest(value: unknown): value is LinkDest {

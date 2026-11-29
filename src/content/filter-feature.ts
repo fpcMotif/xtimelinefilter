@@ -12,24 +12,24 @@ const { FILTERED, STUB, COMPACT } = FilterAttributes;
 /** The slice of the Filter the content boot path interacts with after install. */
 export interface FilterFeature {
   /** Classify one article's cell — called by the tweet scanner per post. */
-  classify(article: Element): void;
+  classify: (article: Element) => void;
   /**
    * Whether a cell is collapsed by the Filter (overlay / select-mode gate).
    * Accepts either the article or its enclosing cell.
    */
-  isStubbed(el: Element): boolean;
+  isStubbed: (el: Element) => boolean;
   /**
    * Arrive at the current route: apply the scope's bound preset if it has one,
    * then re-evaluate surfaces and re-apply collapses. Call on SPA route change.
    */
-  sync(): void;
+  sync: () => void;
   /** Explicit keyboard intents; content/keyboard remains the only key listener. */
-  paletteHotkey(): string | null;
-  togglePalette(): boolean;
-  isPaletteOpen(): boolean;
-  dismiss(): boolean;
+  paletteHotkey: () => string | null;
+  togglePalette: () => boolean;
+  isPaletteOpen: () => boolean;
+  dismiss: () => boolean;
   /** Tear down every surface and its Shadow host. */
-  unmount(): void;
+  unmount: () => void;
 }
 
 export interface FilterFeatureDeps {

@@ -346,7 +346,7 @@ test.describe("filter surfaces (real bundle, chrome stubbed)", () => {
     // The surviving (non-collapsed) cells are exactly the two video posts.
     const visibleHandles = await page.$$eval(
       "[data-testid='cellInnerDiv']:not([data-lasso-filtered]) article",
-      (els) => els.map((el) => el.getAttribute("data-handle")),
+      (els) => els.map((el) => el.getAttribute("data-handle") ?? ""),
     );
     expect(visibleHandles.toSorted()).toEqual(["alice", "carol"]);
 
@@ -409,7 +409,7 @@ test.describe("filter surfaces (real bundle, chrome stubbed)", () => {
     await expect(page.locator(COLLAPSED)).toHaveCount(2);
     const handlesAfter = await page.$$eval(
       "[data-testid='cellInnerDiv']:not([data-lasso-filtered]) article",
-      (els) => els.map((el) => el.getAttribute("data-handle")),
+      (els) => els.map((el) => el.getAttribute("data-handle") ?? ""),
     );
     expect(handlesAfter.toSorted()).toEqual(["alice", "carol"]);
   });

@@ -15,14 +15,14 @@ export interface TweetAuthor {
 export interface SelectionStore {
   readonly count: ReadonlySignal<number>;
   readonly selectMode: ReadonlySignal<boolean>;
-  isSelected(screenName: string): boolean;
-  selectedSignal(screenName: string): ReadonlySignal<boolean>;
-  add(author: TweetAuthor): void;
-  remove(screenName: string): void;
-  toggle(author: TweetAuthor): void;
-  clear(): void;
-  setSelectMode(on: boolean): void;
-  list(): TweetAuthor[];
+  isSelected: (screenName: string) => boolean;
+  selectedSignal: (screenName: string) => ReadonlySignal<boolean>;
+  add: (author: TweetAuthor) => void;
+  remove: (screenName: string) => void;
+  toggle: (author: TweetAuthor) => void;
+  clear: () => void;
+  setSelectMode: (on: boolean) => void;
+  list: () => TweetAuthor[];
 }
 
 const keyOf = (screenName: string): string => screenName.toLowerCase();

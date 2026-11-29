@@ -96,7 +96,7 @@ function harness(
     onMirrorResult?: (result: { ok: boolean; configId: string }) => void;
     now?: () => number;
     evidence?: MutationEvidence;
-    backendSource?: { snapshot(): XListApi };
+    backendSource?: { snapshot: () => XListApi };
     collections?: CollectionsClient;
     folderPicker?: FolderPickerController;
   } = {},

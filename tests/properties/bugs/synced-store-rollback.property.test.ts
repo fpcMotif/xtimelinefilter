@@ -12,9 +12,9 @@ interface Shape {
 }
 
 interface StoreFace {
-  hydrate(): Promise<void>;
-  current(): Shape;
-  write(next: Shape): Promise<unknown>;
+  hydrate: () => Promise<void>;
+  current: () => Shape;
+  write: (next: Shape) => Promise<unknown>;
 }
 
 interface WriteStep {

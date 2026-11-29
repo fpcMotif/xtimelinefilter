@@ -16,20 +16,20 @@ export interface GraphqlCatalogCacheEntry {
 
 /** Storage seam for full catalogs (chrome.storage in the extension, memory in tests). */
 export interface GraphqlCatalogCache {
-  read(): Promise<GraphqlCatalogCacheEntry | null>;
-  begin(): Promise<CacheObservation>;
-  write(
+  read: () => Promise<GraphqlCatalogCacheEntry | null>;
+  begin: () => Promise<CacheObservation>;
+  write: (
     entry: GraphqlCatalogCacheEntry,
     token: CacheObservation,
-  ): Promise<GraphqlCatalogCacheEntry | void>;
+  ) => Promise<GraphqlCatalogCacheEntry | void>;
 }
 
 /** Resolves complete, compatible GraphQL operation contracts. */
 export interface GraphqlCatalogResolver {
   /** Cached-fresh catalog, else compatible bundle IDs, else the complete static fallback. */
-  resolve(): Promise<GraphqlOperationCatalog>;
+  resolve: () => Promise<GraphqlOperationCatalog>;
   /** Forces one bundle read. It returns the fallback when metadata is incompatible. */
-  refresh(): Promise<GraphqlOperationCatalog>;
+  refresh: () => Promise<GraphqlOperationCatalog>;
 }
 
 export interface GraphqlCatalogResolverDeps {

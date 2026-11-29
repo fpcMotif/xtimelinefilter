@@ -17,7 +17,7 @@ export interface TweetOverlayProps {
    */
   onSave?: () => void;
   /** Lets the coach expose a tip to keyboard users, not pointer users alone. */
-  onFocusChange?(focused: boolean): void;
+  onFocusChange?: (focused: boolean) => void;
   /** One-time first-hover coach tip (story beat 4). */
   tooltip?: string | null;
 }

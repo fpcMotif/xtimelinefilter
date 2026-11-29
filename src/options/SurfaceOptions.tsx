@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 
 import { DEFAULT_KEYMAP, validatePaletteHotkey } from "@/content/keyboard";
 import type { FilterStore } from "@/core/filter-store";
@@ -108,15 +108,19 @@ export function SurfaceOptions({
   settings: LassoSettings;
   onPatch: (patch: SettingsPatch) => void;
 }) {
-  const [hotkeyDraft, setHotkeyDraft] = useState(settings.paletteHotkey);
-  const [hotkeyError, setHotkeyError] = useState<string | null>(null);
-  useEffect(() => setHotkeyDraft(settings.paletteHotkey), [settings.paletteHotkey]);
+  const [invalidHotkey, setInvalidHotkey] = useState<{
+    draft: string;
+    error: string;
+    over: string;
+  } | null>(null);
+  const shownInvalid = invalidHotkey?.over === settings.paletteHotkey ? invalidHotkey : null;
+  const hotkeyDraft = shownInvalid?.draft ?? settings.paletteHotkey;
+  const hotkeyError = shownInvalid?.error ?? null;
 
   const changeHotkey = (value: string) => {
     const draft = value.trim();
-    setHotkeyDraft(value);
     const error = validatePaletteHotkey(draft, DEFAULT_KEYMAP);
-    setHotkeyError(error);
+    setInvalidHotkey(error ? { draft: value, error, over: settings.paletteHotkey } : null);
     if (!error) onPatch({ paletteHotkey: draft });
   };
 

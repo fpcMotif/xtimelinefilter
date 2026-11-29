@@ -28,8 +28,8 @@ import { focusWithoutScroll, scrollIntoViewWithin, useFocusTrap } from "./use-fo
 import { useSignalValue } from "./use-signal-value";
 export interface FolderPickerProps {
   picker: FolderPickerController;
-  onEffect(effect: Exclude<FolderPickerEffect, null>): void;
-  onCancel(): void;
+  onEffect: (effect: Exclude<FolderPickerEffect, null>) => void;
+  onCancel: () => void;
 }
 
 const pulse = stylex.keyframes({
@@ -356,7 +356,7 @@ export function FolderPicker({ picker, onEffect, onCancel }: FolderPickerProps) 
   );
 }
 
-function Rows({ view, onChoose }: { view: FolderPickerView; onChoose(rowKey: string): void }) {
+function Rows({ view, onChoose }: { view: FolderPickerView; onChoose: (rowKey: string) => void }) {
   return (
     <>
       {view.rows.map((row, index) => (
@@ -373,7 +373,7 @@ function Row({
 }: {
   row: FolderPickerRow;
   active: boolean;
-  onChoose(rowKey: string): void;
+  onChoose: (rowKey: string) => void;
 }) {
   return (
     <div

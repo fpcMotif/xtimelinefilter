@@ -6,7 +6,7 @@ export const UNDO_WINDOW_MS = 10_000;
 /** One armed undo, bound to the action that armed it. */
 export interface UndoHandle {
   /** Run this undo once inside its own window; false when spent or expired. */
-  run(): boolean;
+  run: () => boolean;
 }
 
 /**
@@ -17,10 +17,10 @@ export interface UndoHandle {
  * disarms silently.
  */
 export interface UndoRegistry {
-  arm(run: () => void, windowMs: number): UndoHandle;
+  arm: (run: () => void, windowMs: number) => UndoHandle;
   /** Run + disarm the most recent undo; false if none is armed. */
-  trigger(): boolean;
-  disarm(): void;
+  trigger: () => boolean;
+  disarm: () => void;
 }
 
 const realTimers: ToastTimers = {

@@ -17,14 +17,14 @@ export interface ActionBarProps {
   reviewOpen: boolean;
   /** Decaying Alt+L keycap chips beside the CTA during the onboarding window. */
   hintKeycaps: string[] | null;
-  onAssign(): void;
-  onClear(): void;
-  onDone(): void;
-  onStop(): void;
-  onRemove(screenName: string): void;
-  onToggleReview(open: boolean): void;
+  onAssign: () => void;
+  onClear: () => void;
+  onDone: () => void;
+  onStop: () => void;
+  onRemove: (screenName: string) => void;
+  onToggleReview: (open: boolean) => void;
   /** Unit tooltip on the count (max 3 ×): resolves to text or null. */
-  onCountHover?(): Promise<string | null>;
+  onCountHover?: () => Promise<string | null>;
 }
 
 const COUNT_TOOLTIP_ID = "lasso-selection-count-tooltip";
@@ -402,7 +402,7 @@ function ProgressBar({
   enter,
 }: {
   running: RunningAssign;
-  onStop(): void;
+  onStop: () => void;
   enter: boolean;
 }) {
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -436,7 +436,7 @@ function SelectModeBar({
   focusOnMount,
   enter,
 }: {
-  onDone(): void;
+  onDone: () => void;
   focusOnMount: boolean;
   enter: boolean;
 }) {
@@ -608,7 +608,7 @@ function ReviewPopover({
   dialogRef,
 }: {
   authors: TweetAuthor[];
-  onRemove(screenName: string, index: number): void;
+  onRemove: (screenName: string, index: number) => void;
   dialogRef: RefObject<HTMLDivElement | null>;
 }) {
   return (

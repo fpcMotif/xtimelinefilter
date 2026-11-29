@@ -38,6 +38,8 @@ function request(extra: Record<string, unknown>): MessageLike {
   };
 }
 
+let scrollIntoView = vi.fn();
+
 function makeTarget(id: string, rect: Partial<DOMRect>): HTMLDivElement {
   const el = document.createElement("div");
   el.setAttribute(TARGET_ATTR, id);
@@ -53,7 +55,8 @@ function makeTarget(id: string, rect: Partial<DOMRect>): HTMLDivElement {
     toJSON: () => ({}),
     ...rect,
   });
-  el.scrollIntoView = vi.fn();
+  scrollIntoView = vi.fn();
+  el.scrollIntoView = scrollIntoView;
   document.body.appendChild(el);
   return el;
 }
@@ -83,7 +86,7 @@ describe("main-world activator", () => {
     listener(request({ id: "abc", requestId: "r1" }));
 
     expect(clicks).toHaveBeenCalledTimes(1); // exactly one click — never re-toggles
-    expect(target.scrollIntoView).not.toHaveBeenCalled(); // on-screen: no jolt
+    expect(scrollIntoView).not.toHaveBeenCalled(); // on-screen: no jolt
     expect(target.hasAttribute(TARGET_ATTR)).toBe(false); // consumed
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ channel: CHANNEL, ok: true, requestId: "r1", type: "activated" }),
@@ -93,11 +96,11 @@ describe("main-world activator", () => {
 
   it("scrolls an off-screen target into view before activating", async () => {
     const listener = await loadListener();
-    const target = makeTarget("up", { top: -80, bottom: -50 }); // above the viewport
+    makeTarget("up", { top: -80, bottom: -50 }); // above the viewport
 
     listener(request({ id: "up", requestId: "r2" }));
 
-    expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ ok: true, requestId: "r2" }),
       "*",

@@ -10,11 +10,11 @@ const OPTIONAL_FIELDS = ["userId", "displayName", "avatarUrl", "tweetId"] as con
 type OptionalField = (typeof OPTIONAL_FIELDS)[number];
 
 interface SelectionFace {
-  add(author: TweetAuthor): void;
-  remove(screenName: string): void;
-  toggle(author: TweetAuthor): void;
-  clear(): void;
-  list(): TweetAuthor[];
+  add: (author: TweetAuthor) => void;
+  remove: (screenName: string) => void;
+  toggle: (author: TweetAuthor) => void;
+  clear: () => void;
+  list: () => TweetAuthor[];
 }
 
 type Step =

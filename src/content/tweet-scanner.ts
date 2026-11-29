@@ -2,10 +2,10 @@ import { Selectors } from "@/content/selectors";
 
 export interface TweetScanner {
   /** Process tweets already in the DOM and start observing for new ones. */
-  start(): void;
-  stop(): void;
+  start: () => void;
+  stop: () => void;
   /** Process tweets currently in the DOM (idempotent via the dedupe set). */
-  scanExisting(): void;
+  scanExisting: () => void;
 }
 
 export interface TweetScannerOptions {

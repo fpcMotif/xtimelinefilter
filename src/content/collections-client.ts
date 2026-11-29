@@ -13,18 +13,18 @@ import type { Folder, PostCapture, SaveOutcome } from "@/packages/folders/types"
  */
 export interface CollectionsClient {
   /** Resolve the default Folder and file this post into it. */
-  saveToDefaultFolder(capture: PostCapture): Promise<DefaultSaveOutcome>;
+  saveToDefaultFolder: (capture: PostCapture) => Promise<DefaultSaveOutcome>;
   /** Reverse exactly what one save wrote — and nothing it did not. */
-  undoSave(save: SavedByGesture): Promise<void>;
+  undoSave: (save: SavedByGesture) => Promise<void>;
   /** Live (non-deleted) Folders for the Folder Picker. */
-  listFolders(): Promise<Folder[]>;
+  listFolders: () => Promise<Folder[]>;
   /** Which Folders already hold this post (so the picker can mark them). */
-  foldersHolding(statusId: string): Promise<string[]>;
+  foldersHolding: (statusId: string) => Promise<string[]>;
   /** File this post into a specific Folder. */
-  saveToFolder(
+  saveToFolder: (
     folderId: string,
     capture: PostCapture,
-  ): Promise<SaveOutcome & { createdSavedPost: boolean }>;
+  ) => Promise<SaveOutcome & { createdSavedPost: boolean }>;
 }
 
 /** What a single save gesture created, which is all Undo may take back. */

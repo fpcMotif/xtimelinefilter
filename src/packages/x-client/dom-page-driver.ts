@@ -29,9 +29,9 @@ const ADD_TO_LISTS_TEXT = /add\s*\/\s*remove.*lists|add to list/i;
  */
 export interface DomPageDriverOptions {
   /** Finds the visible author's tweet caret in the content-script DOM. */
-  findAuthorCaret(screenName: string): Element | null;
+  findAuthorCaret: (screenName: string) => Element | null;
   /** Sends an Escape that the content keyboard layer must ignore. */
-  dispatchSyntheticEscape(target: Document | Element): void;
+  dispatchSyntheticEscape: (target: Document | Element) => void;
   doc?: Document;
   timeoutMs?: number;
   settle?: (ms: number) => Promise<void>;

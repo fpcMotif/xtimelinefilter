@@ -11,7 +11,7 @@ const unpluginCoreWithoutCssEmit = resolve(
 type UnpluginFactory = (
   options: Record<string, unknown>,
   meta: { framework: string },
-) => { transform(code: string, id: string): Promise<{ code: string } | null | undefined> };
+) => { transform: (code: string, id: string) => Promise<{ code: string } | null | undefined> };
 
 function isUnpluginFactory(value: unknown): value is UnpluginFactory {
   return typeof value === "function";

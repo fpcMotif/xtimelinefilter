@@ -13,7 +13,7 @@ export interface ToastAction {
   label: string;
   /** Keycap chip rendered beside the label (e.g. "Z" for Undo). */
   kbd?: string;
-  run(): void;
+  run: () => void;
 }
 
 export interface ToastSpec {
@@ -31,17 +31,17 @@ export interface ActiveToast extends ToastSpec {
 }
 
 export interface ToastTimers {
-  setTimer(fn: () => void, ms: number): number;
-  clearTimer(id: number): void;
+  setTimer: (fn: () => void, ms: number) => number;
+  clearTimer: (id: number) => void;
 }
 
 export interface ToastStore {
   toasts: ReadonlySignal<ActiveToast[]>;
-  show(spec: ToastSpec): number;
-  dismiss(id: number): void;
+  show: (spec: ToastSpec) => number;
+  dismiss: (id: number) => void;
   /** Run an action by index, then dismiss the toast. */
-  act(id: number, actionIndex: number): void;
-  clear(): void;
+  act: (id: number, actionIndex: number) => void;
+  clear: () => void;
 }
 
 export const DEFAULT_TOAST_MS = 4000;

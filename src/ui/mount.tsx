@@ -33,8 +33,8 @@ export function attachShadowRoot(host: HTMLElement): { root: ShadowRoot; mount: 
 export interface UiRoot {
   host: HTMLElement;
   root: ShadowRoot;
-  render(node: ComponentChild): void;
-  destroy(): void;
+  render: (node: ComponentChild) => void;
+  destroy: () => void;
 }
 
 /**

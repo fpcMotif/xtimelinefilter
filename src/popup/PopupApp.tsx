@@ -22,24 +22,24 @@ export type TabState = "active" | "asleep" | "off-x";
 
 export interface PopupDeps {
   /** Resolve the active tab's Lasso state. */
-  queryState(): Promise<TabState>;
+  queryState: () => Promise<TabState>;
   /** Wake a dormant tab (sends lasso-activate). */
-  wake(): Promise<boolean | void>;
-  openOptions(): void;
+  wake: () => Promise<boolean | void>;
+  openOptions: () => void;
   /** Shared filter store, hydrated from storage.sync on mount; injectable for tests. */
   filter?: FilterStore;
   /** Settings store — owns the live high-contrast page attribute. */
   settings?: SettingsStore;
   /** Last Mirror write outcome (storage.local); absent/null ⇒ no Mirror row. */
-  mirrorStatus?(): Promise<MirrorStatus | null>;
+  mirrorStatus?: () => Promise<MirrorStatus | null>;
   /** Live Mirror status changes while the popup remains open. */
-  subscribeMirrorStatus?(cb: (status: MirrorStatus | null) => void): () => void;
+  subscribeMirrorStatus?: (cb: (status: MirrorStatus | null) => void) => () => void;
   /**
    * The popup's entire collections grant (ADR-0013): one account-free read of
    * how much the user has saved. Read once on mount — never subscribed —
    * absent/null ⇒ no Saved row.
    */
-  savedSummary?(): Promise<CollectionCounts | null>;
+  savedSummary?: () => Promise<CollectionCounts | null>;
   now?: () => number;
 }
 

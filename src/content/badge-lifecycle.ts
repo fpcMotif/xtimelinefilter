@@ -3,8 +3,8 @@
 export type BadgeActivationState = "idle" | "booting" | "awake";
 
 export interface BadgeReannouncerDeps {
-  activationState(): BadgeActivationState;
-  publishDormant(): void;
+  activationState: () => BadgeActivationState;
+  publishDormant: () => void;
 }
 
 /**

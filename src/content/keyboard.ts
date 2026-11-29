@@ -27,11 +27,11 @@ export interface KeyBinding {
 
 export interface KeyboardSurfaces {
   /** True while a Lasso modal must own modified Lasso keys from its input. */
-  modalOpen(): boolean;
+  modalOpen: () => boolean;
   /** Current palette binding. `null` means the palette is unavailable. */
-  paletteHotkey(): string | null;
+  paletteHotkey: () => string | null;
   /** Toggle the palette. False leaves the event for X. */
-  togglePalette(): boolean;
+  togglePalette: () => boolean;
 }
 
 /**

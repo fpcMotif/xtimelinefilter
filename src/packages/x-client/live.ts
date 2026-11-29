@@ -6,7 +6,7 @@ import type { XListApi, XListApiSource } from "./types";
 /** A settings-following adapter source for one awake content capability. */
 export interface LiveXListApi extends XListApiSource {
   /** Stop settings observation. Safe to call more than once. */
-  dispose(): void;
+  dispose: () => void;
 }
 
 /**

@@ -22,29 +22,29 @@ import type { Folder, FolderDisposition, FolderPage } from "@/packages/folders/t
  */
 export interface FoldersClient {
   /** Live (non-deleted) Folders, in the user's chosen order. */
-  listFolders(): Promise<Folder[]>;
-  createFolder(name: string): Promise<Folder>;
-  renameFolder(folderId: string, name: string): Promise<void>;
+  listFolders: () => Promise<Folder[]>;
+  createFolder: (name: string) => Promise<Folder>;
+  renameFolder: (folderId: string, name: string) => Promise<void>;
   /** The new order. A Folder absent from the list keeps its relative position. */
-  reorderFolders(folderIds: string[]): Promise<void>;
-  deleteFolder(folderId: string, disposition: FolderDisposition): Promise<void>;
+  reorderFolders: (folderIds: string[]) => Promise<void>;
+  deleteFolder: (folderId: string, disposition: FolderDisposition) => Promise<void>;
   /** This Folder's membership count — O(1), cheap enough for every row. */
-  countFolder(folderId: string): Promise<number>;
+  countFolder: (folderId: string) => Promise<number>;
   /**
    * The same count, plus how many of those posts another live Folder also
    * holds — O(posts-in-folder). The delete confirmation is its sole consumer;
    * nothing else may call this per row.
    */
-  countFolderForDelete(folderId: string): Promise<FolderCounts>;
-  countFolders(): Promise<Record<string, number>>;
+  countFolderForDelete: (folderId: string) => Promise<FolderCounts>;
+  countFolders: () => Promise<Record<string, number>>;
   /** The deduped, global summary: live Folder count and distinct Saved-Post total. */
-  counts(): Promise<CollectionCounts>;
+  counts: () => Promise<CollectionCounts>;
   /** One bounded page of a Folder's Saved Posts. `cursor` null for the first page. */
-  readFolderPage(folderId: string, limit: number, cursor: string | null): Promise<FolderPage>;
+  readFolderPage: (folderId: string, limit: number, cursor: string | null) => Promise<FolderPage>;
   /** Ask the worker to reconcile the optional account-free replica now. */
-  syncNow(): Promise<CollectionReplicaStatus>;
+  syncNow: () => Promise<CollectionReplicaStatus>;
   /** The worker's current account-free replica outcome, without starting work. */
-  replicaStatus(): Promise<CollectionReplicaStatus>;
+  replicaStatus: () => Promise<CollectionReplicaStatus>;
 }
 
 const TYPE = "lasso:collections";

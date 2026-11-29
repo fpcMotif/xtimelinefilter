@@ -4,6 +4,7 @@ import { mountFilterSurfaces } from "@/content/surface-mount";
 import { createFilterStore } from "@/core/filter-store";
 import { present, instanceOf } from "@/core/narrow";
 import { DEFAULT_SETTINGS, type LassoSettings, type SettingsStore } from "@/core/settings";
+import { mergeSettings, type SettingsPatch } from "@/core/settings-domain";
 
 /**
  * In-memory SettingsStore that mirrors createSettings' contract: get() resolves
@@ -19,8 +20,8 @@ function fakeSettings(initial: Partial<LassoSettings> = {}) {
     async get() {
       return snapshot;
     },
-    set: vi.fn(async (patch: Partial<LassoSettings>) => {
-      snapshot = { ...snapshot, ...patch };
+    set: vi.fn(async (patch: SettingsPatch) => {
+      snapshot = mergeSettings(snapshot, patch);
       for (const cb of subs) cb(snapshot);
       return snapshot;
     }),

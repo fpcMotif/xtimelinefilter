@@ -38,7 +38,7 @@ export interface OverlayBindingProps {
   /** True while this post is under the pointer (drives the fade-in). */
   hovered: ReadonlySignal<boolean>;
   coach?: Coach;
-  onToggle(): void;
+  onToggle: () => void;
   /** Opens Folder Picker for this post; optional so tests can omit it. */
   onSave?: () => void;
 }
@@ -103,7 +103,7 @@ export interface AppProps {
   coach: Coach;
   keymap: KeyBinding[];
   platform: Platform;
-  openUrl(url: string): void;
+  openUrl: (url: string) => void;
 }
 
 /** The top-level UI: action bar, picker, welcome card, shortcuts sheet, toasts. */

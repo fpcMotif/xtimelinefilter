@@ -61,21 +61,21 @@ export interface CollectionsDatabaseDeps {
 }
 
 export interface DataLifecycle {
-  migrate(): Promise<boolean>;
-  readSettings(): Promise<LassoSettings>;
-  patchSettings(patch: SettingsPatch): Promise<LassoSettings>;
-  readFilter(defaultLanguages: readonly string[]): Promise<FilterState>;
-  commandFilter(
+  migrate: () => Promise<boolean>;
+  readSettings: () => Promise<LassoSettings>;
+  patchSettings: (patch: SettingsPatch) => Promise<LassoSettings>;
+  readFilter: (defaultLanguages: readonly string[]) => Promise<FilterState>;
+  commandFilter: (
     command: FilterCommand,
     defaultLanguages: readonly string[],
-  ): Promise<FilterCommandResult>;
-  runCoach(command: CoachCommand): Promise<CoachCommandResult>;
-  listCache(request: ListCacheRequest): Promise<ListCacheSuccess>;
-  listUsage(request: ListUsageRequest): Promise<ListUsageSuccess>;
-  mirrorStatus(request: MirrorStatusRequest): Promise<MirrorStatusSuccess>;
-  graphqlCatalog(request: GraphqlCatalogRequest): Promise<GraphqlCatalogSuccess>;
-  collections(request: CollectionsRequest): Promise<CollectionsSuccess>;
-  clear(): Promise<ClearLassoDataResult>;
+  ) => Promise<FilterCommandResult>;
+  runCoach: (command: CoachCommand) => Promise<CoachCommandResult>;
+  listCache: (request: ListCacheRequest) => Promise<ListCacheSuccess>;
+  listUsage: (request: ListUsageRequest) => Promise<ListUsageSuccess>;
+  mirrorStatus: (request: MirrorStatusRequest) => Promise<MirrorStatusSuccess>;
+  graphqlCatalog: (request: GraphqlCatalogRequest) => Promise<GraphqlCatalogSuccess>;
+  collections: (request: CollectionsRequest) => Promise<CollectionsSuccess>;
+  clear: () => Promise<ClearLassoDataResult>;
 }
 
 /**

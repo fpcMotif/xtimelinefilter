@@ -35,18 +35,18 @@ export class MirrorUnavailableError extends Error {
  */
 export interface LiveMembershipStore extends MembershipStore {
   /** Whether the current settings opt into a Mirror. This is not a connection check. */
-  isConfigured(): boolean;
+  isConfigured: () => boolean;
   /** Identity of the configured Mirror whose results may update shared status. */
-  configurationId(): string | null;
+  configurationId: () => string | null;
   /** Stop settings observation and every forwarded Mirror observation. Idempotent. */
-  dispose(): void;
+  dispose: () => void;
 }
 
 interface Observation {
   active: boolean;
-  emit(snapshot: MirrorSnapshot): void;
+  emit: (snapshot: MirrorSnapshot) => void;
   revision: number;
-  stop(): void;
+  stop: () => void;
   subject: MembershipSubject;
 }
 

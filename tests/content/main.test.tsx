@@ -37,8 +37,8 @@ type Caps = {
     initialBackend: unknown;
     settings: unknown;
     graphqlCache: unknown;
-    dispatchSyntheticEscape(target: Document | Element): void;
-    findAuthorCaret(screenName: string): Element | null;
+    dispatchSyntheticEscape: (target: Document | Element) => void;
+    findAuthorCaret: (screenName: string) => Element | null;
   };
   listCacheLoader?: AnyFn;
   pickerDeps?: {
@@ -323,7 +323,7 @@ vi.mock("@/ui/mount", () => ({
   },
 }));
 
-type Restorable = { mockRestore(): void };
+type Restorable = { mockRestore: () => void };
 
 let sendMessage: Mock<(message: unknown) => { catch: (cb: AnyFn) => unknown }>;
 let addMessageListener: Mock<(cb: Caps["onMessage"]) => void>;

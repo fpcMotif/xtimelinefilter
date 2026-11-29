@@ -41,7 +41,7 @@ function deferred<T>() {
 function installOnChanged() {
   const bridge = installOnChangedFake();
   return {
-    emit: (raw: unknown, area: "sync" | "local" = "sync", old: unknown = undefined) =>
+    emit: (raw: unknown, area: "sync" | "local" = "sync", old?: unknown) =>
       bridge.emit(KEY, raw, area, old),
     restore: bridge.restore,
   };

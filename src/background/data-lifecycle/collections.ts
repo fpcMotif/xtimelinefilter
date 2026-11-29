@@ -41,9 +41,9 @@ export type CollectionReplicaRemoteFactory = (
 
 export interface CollectionReplicaDependencies {
   /** For a caller that already holds the worker storage queue. */
-  connection(): Promise<CollectionReplicaConnection | null>;
+  connection: () => Promise<CollectionReplicaConnection | null>;
   /** For the sync body, which runs outside the queue. It enters the queue itself. */
-  queuedConnection(): Promise<CollectionReplicaConnection | null>;
+  queuedConnection: () => Promise<CollectionReplicaConnection | null>;
   createRemote: CollectionReplicaRemoteFactory;
 }
 
@@ -56,10 +56,10 @@ const localOnlyReplicaStatus = (): CollectionReplicaStatus => ({
 
 /** The default-Folder setting, narrowed to what the compound save needs. */
 export interface DefaultFolderSetting {
-  read(): Promise<string | undefined>;
-  adopt(folderId: string): Promise<void>;
+  read: () => Promise<string | undefined>;
+  adopt: (folderId: string) => Promise<void>;
   /** Returns the nomination to never-set. Never writes the ALWAYS_ASK marker. */
-  clear(): Promise<void>;
+  clear: () => Promise<void>;
 }
 
 /** Raised when the database cannot be opened, so no caller is told a save landed. */

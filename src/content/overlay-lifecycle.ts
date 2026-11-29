@@ -5,11 +5,11 @@
  */
 export interface OverlayLifecycle {
   /** Mounts `article` via `mount()`; a null result (already mounted) is a no-op. */
-  attach(article: Element, mount: () => (() => void) | null): void;
+  attach: (article: Element, mount: () => (() => void) | null) => void;
   /** Runs and forgets the disposer for a pruned article (harmless if absent). */
-  releaseFor(article: Element): void;
+  releaseFor: (article: Element) => void;
   /** Runs every live disposer and clears the registry. */
-  disposeAll(): void;
+  disposeAll: () => void;
 }
 
 export function createOverlayLifecycle(): OverlayLifecycle {

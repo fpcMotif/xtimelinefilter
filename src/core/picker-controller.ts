@@ -99,9 +99,9 @@ export interface PickerController {
   /** Complete render state. Callers never combine independently timed signals. */
   readonly view: ReadonlySignal<PickerView>;
   /** Starts one generation. Older reads and Reconciles cannot publish afterward. */
-  open(authors: readonly TweetAuthor[]): Promise<void>;
+  open: (authors: readonly TweetAuthor[]) => Promise<void>;
   /** The only UI mutation path. A stale Owner starts a fresh open and emits no effect. */
-  act(intent: PickerIntent): PickerEffect;
+  act: (intent: PickerIntent) => PickerEffect;
 }
 
 interface ActiveCatalog {

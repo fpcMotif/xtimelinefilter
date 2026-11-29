@@ -462,12 +462,12 @@ interface FoldersDraft {
   folderCounts: Record<string, number> | null;
   writeError: boolean;
   dataVersion: number;
-  retry(): void;
-  refresh(): Promise<boolean>;
-  create(name: string): Promise<void>;
-  rename(folderId: string, name: string): Promise<void>;
-  move(folderId: string, direction: "up" | "down"): Promise<void>;
-  remove(folderId: string, disposition: FolderDisposition): Promise<void>;
+  retry: () => void;
+  refresh: () => Promise<boolean>;
+  create: (name: string) => Promise<void>;
+  rename: (folderId: string, name: string) => Promise<void>;
+  move: (folderId: string, direction: "up" | "down") => Promise<void>;
+  remove: (folderId: string, disposition: FolderDisposition) => Promise<void>;
 }
 
 /**
@@ -892,7 +892,7 @@ function FolderContents({
         setPosts(p.posts);
         setNextCursor(p.nextCursor);
         setLoaded(true);
-        void onCachedPageLoaded();
+        onCachedPageLoaded();
       })
       .catch(() => {
         if (active) setError(true);

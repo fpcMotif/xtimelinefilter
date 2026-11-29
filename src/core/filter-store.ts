@@ -38,31 +38,31 @@ export interface FilterStore {
   readonly state: ReadonlySignal<FilterState>;
   /** Transient "show all hidden" peek. It is never persisted or synced. */
   readonly revealed: ReadonlySignal<boolean>;
-  cycle(id: CriterionId): void;
-  setMode(id: CriterionId, mode: FilterMode): void;
-  setOnlyMyLanguages(on: boolean): void;
-  setMyLanguages(langs: readonly string[]): void;
-  setLinkRules(rules: LinkRule[]): void;
-  setEnabled(on: boolean): void;
-  setCompactHidden(on: boolean): void;
-  setRevealed(on: boolean): void;
-  savePreset(name: string): string;
-  applyPreset(id: string): void;
-  renamePreset(id: string, name: string): void;
-  deletePreset(id: string): void;
+  cycle: (id: CriterionId) => void;
+  setMode: (id: CriterionId, mode: FilterMode) => void;
+  setOnlyMyLanguages: (on: boolean) => void;
+  setMyLanguages: (langs: readonly string[]) => void;
+  setLinkRules: (rules: LinkRule[]) => void;
+  setEnabled: (on: boolean) => void;
+  setCompactHidden: (on: boolean) => void;
+  setRevealed: (on: boolean) => void;
+  savePreset: (name: string) => string;
+  applyPreset: (id: string) => void;
+  renamePreset: (id: string, name: string) => void;
+  deletePreset: (id: string) => void;
   /** Make the scope keyed by `key` carry `presetId`; no-op if it does not exist. */
-  bindScope(key: FilterScopeKey, presetId: string): void;
+  bindScope: (key: FilterScopeKey, presetId: string) => void;
   /** Drop that scope's binding, returning it to the shared selection. */
-  unbindScope(key: FilterScopeKey): void;
+  unbindScope: (key: FilterScopeKey) => void;
   /**
    * Arrive at a timeline: if it carries a binding, apply that preset. Called on
    * every SPA route change, so it must stay cheap and idempotent.
    */
-  enterScope(scope: FilterScope | null): void;
-  load(): Promise<void>;
+  enterScope: (scope: FilterScope | null) => void;
+  load: () => Promise<void>;
   /** Intentional full replacement used by the conductor's one-entry undo. */
-  restore(state: FilterState): void;
-  dispose(): void;
+  restore: (state: FilterState) => void;
+  dispose: () => void;
 }
 
 export interface FilterStoreDeps {

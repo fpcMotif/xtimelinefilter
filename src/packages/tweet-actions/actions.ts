@@ -139,7 +139,7 @@ const notInterestedMatch = (el: Element): boolean =>
 
 export interface TweetActionsDeps {
   /** Dispatches an Escape that Lasso's keyboard layer must ignore. */
-  dispatchSyntheticEscape(target: Document | Element): void;
+  dispatchSyntheticEscape: (target: Document | Element) => void;
   doc?: Document;
   timeoutMs?: number;
   settle?: (ms: number) => Promise<void>;
@@ -150,7 +150,7 @@ export interface TweetActions {
    * Resolves "hidden" on success, "unavailable" when X offers no "not interested"
    * row for this post (e.g. off the home feed) — a no-op the caller can ignore.
    */
-  notInterested(tweetEl: Element): Promise<"hidden" | "unavailable">;
+  notInterested: (tweetEl: Element) => Promise<"hidden" | "unavailable">;
 }
 
 /**

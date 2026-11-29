@@ -30,20 +30,20 @@ const identityOf = (article: Element): ArticleIdentity => tweetRead.identity(art
 
 export interface FilterApplier {
   /** Decide + collapse/restore the article's cell. Re-decided every call (never cached). */
-  classify(article: Element): void;
+  classify: (article: Element) => void;
   /** Re-run classification over every in-scope cell (e.g. on filter-state change). */
-  reapplyAll(): void;
+  reapplyAll: () => void;
   /** Un-collapse every cell the Filter hid (disable / route exit). */
-  restoreAll(): void;
-  hiddenCount(): number;
+  restoreAll: () => void;
+  hiddenCount: () => number;
   /**
    * A Hidden cell is inert for List-assign — overlay injection / select mode check
    * this. Accepts either the article or its enclosing cell; resolves the cell
    * internally via `closest(Selectors.CELL)`.
    */
-  isStubbed(el: Element): boolean;
+  isStubbed: (el: Element) => boolean;
   /** Tear down the store effect + lazy-media observer (route teardown / unmount). */
-  dispose(): void;
+  dispose: () => void;
 }
 
 export interface FilterApplierDeps {

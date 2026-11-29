@@ -129,7 +129,7 @@ describe("undo invariants", () => {
         const clock = fakeTimers();
         const registry = createUndoRegistry(clock.timers);
         const runs: number[] = [];
-        const handles: Array<{ run(): boolean }> = [];
+        const handles: Array<{ run: () => boolean }> = [];
         const model: Array<{ deadline: number; spent: boolean }> = [];
         let latest: number | null = null;
         const expire = (): void => {
