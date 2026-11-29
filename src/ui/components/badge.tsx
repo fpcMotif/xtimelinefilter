@@ -47,10 +47,6 @@ export type BadgeProps = JSX.IntrinsicElements["span"] & {
   sx?: stylex.StyleXStyles;
 };
 
-export function badgeVariants({ variant = "default" }: { variant?: BadgeVariant } = {}): string {
-  return stylex.props(styles.base, styles[variant]).className ?? "";
-}
-
 export function Badge({ class: cls, className, variant = "default", sx, ...props }: BadgeProps) {
   const styleProps = stylex.props(styles.base, styles[variant], sx);
   return (

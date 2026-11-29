@@ -134,17 +134,20 @@ function normalizeLinkRules(raw: unknown): LinkRule[] {
 
 function normalizePresets(raw: unknown): FilterPreset[] {
   if (!Array.isArray(raw)) return [];
+  const seenIds = new Set<string>();
   return raw
     .flatMap((preset) => {
       if (
         !isRecord(preset) ||
         !isBoundedString(preset.id, MAX_FILTER_ID_LENGTH) ||
+        seenIds.has(preset.id) ||
         !isBoundedString(preset.name, MAX_FILTER_NAME_LENGTH) ||
         typeof preset.onlyMyLanguages !== "boolean" ||
         !isRecord(preset.criteria) ||
         (preset.myLanguages !== undefined && !Array.isArray(preset.myLanguages))
       )
         return [];
+      seenIds.add(preset.id);
       const next: FilterPreset = {
         id: preset.id,
         name: preset.name,

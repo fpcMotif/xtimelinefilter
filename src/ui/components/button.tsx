@@ -135,16 +135,6 @@ export type ButtonProps = JSX.IntrinsicElements["button"] & {
   sx?: stylex.StyleXStyles;
 };
 
-export function buttonVariants({
-  variant = "default",
-  size = "default",
-}: {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-} = {}): string {
-  return stylex.props(styles.base, styles[variant], styles[SIZES[size]]).className ?? "";
-}
-
 export function Button({
   class: cls,
   className,
