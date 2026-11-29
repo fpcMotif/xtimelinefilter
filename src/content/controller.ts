@@ -311,8 +311,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       const api = backend.snapshot();
       stopRequested = false;
       let ownerChanged = false;
-      if (actingOwner && deps.usage)
-        fireAndForget(() => deps.usage!.record(actingOwner.userId, list.id));
+      const usage = deps.usage;
+      if (actingOwner && usage) fireAndForget(() => usage.record(actingOwner.userId, list.id));
 
       app.running.value = {
         current: 0,
@@ -413,7 +413,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       toasts.show({ kind: "danger", title: SAVE_FAILED });
       return;
     }
-    const post = capturePost(outermostTweet(article) as Element);
+    const post = capturePost(outermostTweet(article) ?? article);
     if (!post.statusId) {
       toasts.show({ kind: "danger", title: CANNOT_SAVE_POST });
       return;
@@ -498,12 +498,12 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       }
     }
     const list = lists.find((candidate) => candidate.id === defaultTarget?.listId);
-    if (!list) {
+    if (!list || !owner) {
       fallBackToPicker();
       return;
     }
     if (superseded()) return;
-    await runAssign([author], { owner: owner!, list }, "keyboard");
+    await runAssign([author], { owner, list }, "keyboard");
   }
 
   interface QuickActionOptions<T> {
@@ -596,7 +596,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     folderName: string,
     post: PostCapture,
   ): Promise<void> {
-    if (!post.statusId) {
+    const statusId = post.statusId;
+    if (!statusId) {
       toasts.show({ kind: "danger", title: CANNOT_SAVE_POST });
       return;
     }
@@ -615,7 +616,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
           () =>
             void folders.undoSave({
               folderId,
-              statusId: post.statusId!,
+              statusId,
               createdSavedPost: outcome.createdSavedPost,
             }),
           UNDO_WINDOW_MS,
@@ -836,8 +837,8 @@ export function createLassoController(deps: ControllerDeps): LassoController {
         // Climb before capturing: a cursor inside a quoted post must file the
         // HOST post, and a repost the underlying one. outermostTweet returns its
         // argument when nothing encloses it and null only for a null input, so
-        // the non-null assertion cannot fire for a non-null tweet.
-        const post = capturePost(outermostTweet(tweet) as Element);
+        // the `?? tweet` fallback cannot fire for a non-null tweet.
+        const post = capturePost(outermostTweet(tweet) ?? tweet);
         void saveToDefaultFolder(post);
         return true;
       }
@@ -863,6 +864,9 @@ export function createLassoController(deps: ControllerDeps): LassoController {
         else nudge();
         return true;
       }
+      case "next-post":
+      case "previous-post":
+        return false;
     }
     return false;
   }

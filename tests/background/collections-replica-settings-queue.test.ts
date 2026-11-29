@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "bun:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
-import type { CacheObservation } from "@/core/cache-observation";
 import type { CollectionsRequest } from "@/core/protocol/collections";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 import { createCollectionStore } from "@/packages/folders";
@@ -57,7 +56,8 @@ describe("Collections replica settings read", () => {
       replica: () => idleRemote,
     });
     const run = (request: CollectionsRequest) => lifecycle.collections(request);
-    const begun = (await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation };
+    const begun = await run({ type: TYPE, operation: "begin" });
+    if (!("token" in begun)) throw new TypeError("expected a token response");
 
     armed = true;
     // A fenced write schedules the background sync, which reads settings first.

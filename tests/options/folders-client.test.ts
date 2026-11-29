@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
+
 import { createFoldersClient } from "@/options/folders-client";
 import type { CollectionReplicaStatus } from "@/packages/folders/replica";
 
@@ -36,12 +38,12 @@ function worker(...answers: unknown[]) {
     sent.push(message);
     return message.operation === "begin" ? { ok: true, token: TOKEN } : answers.shift();
   });
-  globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage } });
   return { sent, operations: () => sent.map((message) => message.operation) };
 }
 
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", { storage: globalThis.chrome?.storage });
 });
 
 describe("the Options workshop's door to Folders", () => {
@@ -207,7 +209,7 @@ describe("the Options workshop's door to Folders", () => {
 
   it("throws rather than reporting a write that did not happen", async () => {
     const sendMessage = vi.fn(async () => ({ ok: false, error: "Folders unavailable" }));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
     await expect(createFoldersClient().renameFolder(FOLDER, "Design")).rejects.toThrow(
       "Folders unavailable",
     );
@@ -215,7 +217,7 @@ describe("the Options workshop's door to Folders", () => {
 
   it("throws on a malformed response rather than returning it", async () => {
     const sendMessage = vi.fn(async () => ({ ok: true }));
-    globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: { sendMessage } });
     await expect(createFoldersClient().listFolders()).rejects.toThrow(
       "Invalid collections response",
     );
@@ -262,7 +264,7 @@ describe("the Options workshop's door to Folders", () => {
   });
 
   it("degrades to a harmless inert client with no worker transport, never a wire error", async () => {
-    globalThis.chrome = { runtime: {} } as unknown as typeof chrome;
+    installGlobal("chrome", { runtime: {} });
     const client = createFoldersClient();
 
     expect(await client.listFolders()).toEqual([]);

@@ -10,7 +10,8 @@ import { FilterAttributes } from "@/content/filter-attributes";
 import { Selectors } from "@/content/selectors";
 import type { CacheObservation } from "@/core/cache-observation";
 import { createFilterStore } from "@/core/filter-store";
-import type { CollectionsRequest, DefaultSaveOutcome } from "@/core/protocol/collections";
+import { present, instanceOf } from "@/core/narrow";
+import type { CollectionsRequest } from "@/core/protocol/collections";
 import { createCollectionStore } from "@/packages/folders";
 import type { PostCapture } from "@/packages/folders/types";
 
@@ -34,14 +35,17 @@ function worker() {
     open: () => createCollectionStore({ indexedDB, keyRange: IDBKeyRange }),
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
-  const token = async () =>
-    ((await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation }).token;
+  const token = async (): Promise<CacheObservation> => {
+    const response = await run({ type: TYPE, operation: "begin" });
+    if (!("token" in response)) throw new TypeError("begin returned no token");
+    return response.token;
+  };
   return { run, token };
 }
 
 const testids = (selector: string): string[] =>
-  [...selector.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]!);
-const testid = (selector: string): string => testids(selector)[0]!;
+  [...selector.matchAll(/data-testid="([^"]+)"/g)].map((m) => present(m[1]));
+const testid = (selector: string): string => present(testids(selector)[0]);
 const CELL_TESTID = testid(Selectors.CELL);
 const TWEET_TESTID = testid(Selectors.TWEET);
 const TWEET_TEXT_TESTID = testid(Selectors.TWEET_TEXT);
@@ -54,14 +58,14 @@ describe("Folders are independent of the Filter (story 66)", () => {
       permalink: `https://x.com/jack/status/${STATUS}`,
       media: [],
     };
-    const saved = (
-      (await w.run({
-        type: TYPE,
-        operation: "save-to-default-folder",
-        capture,
-        token: await w.token(),
-      })) as { defaultSave: DefaultSaveOutcome }
-    ).defaultSave;
+    const savedResponse = await w.run({
+      type: TYPE,
+      operation: "save-to-default-folder",
+      capture,
+      token: await w.token(),
+    });
+    if (!("defaultSave" in savedResponse)) throw new TypeError("save returned no defaultSave");
+    const saved = savedResponse.defaultSave;
     if (saved.status !== "saved") throw new Error("expected a save");
     await w.run({
       type: TYPE,
@@ -95,11 +99,11 @@ describe("Folders are independent of the Filter (story 66)", () => {
     cell.innerHTML = `<article data-testid="${TWEET_TESTID}"><div data-testid="${TWEET_TEXT_TESTID}" lang="en">hi</div><a href="/jack/status/${STATUS}">link</a></article>`;
     root.append(cell);
     const applier = createFilterApplier({ store: filter, root, inScope: () => true });
-    const article = cell.querySelector(Selectors.TWEET) as Element;
+    const article = instanceOf(Element, cell.querySelector(Selectors.TWEET));
 
     applier.classify(article);
     expect(applier.isStubbed(cell)).toBe(true);
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(applier.isStubbed(cell)).toBe(false);
     applier.dispose();
 

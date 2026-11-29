@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 
 import { act, render, waitFor } from "@testing-library/preact";
-import type { ComponentChildren } from "preact";
 
+import { present } from "@/core/narrow";
 import {
   DEFAULT_SETTINGS,
   mergeSettings,
@@ -30,7 +30,7 @@ function Harness({
   expose: (draft: SettingsDraft) => void;
 }) {
   expose(useSettingsDraft(settings));
-  return null as unknown as ComponentChildren;
+  return null;
 }
 
 describe("useSettingsDraft", () => {
@@ -45,7 +45,7 @@ describe("useSettingsDraft", () => {
     let draft: SettingsDraft | undefined;
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
 
-    act(() => draft!.patch({ highContrast: true }));
+    act(() => present(draft).patch({ highContrast: true }));
     expect(draft?.current?.highContrast).toBe(true);
     write.reject(new Error("storage unavailable"));
 
@@ -86,7 +86,7 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
-    act(() => draft!.patch({ convexDeviceKey: "second-key" }, onSaved));
+    act(() => present(draft).patch({ convexDeviceKey: "second-key" }, onSaved));
     act(() => publish?.(rotated));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
@@ -107,7 +107,7 @@ describe("useSettingsDraft", () => {
     let publish: ((snapshot: LassoSettings, origin?: SettingsChangeOrigin) => void) | undefined;
     const settings: SettingsStore = {
       get: async () => initial,
-      set: () => writes.shift()!.promise,
+      set: () => present(writes.shift()).promise,
       subscribe: (listener) => {
         publish = listener;
         return () => {};
@@ -119,8 +119,8 @@ describe("useSettingsDraft", () => {
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
     act(() => {
-      draft!.patch({ backend: "dom" });
-      draft!.patch({ highContrast: true }, onSaved);
+      present(draft).patch({ backend: "dom" });
+      present(draft).patch({ highContrast: true }, onSaved);
     });
     first.reject(new Error("storage unavailable"));
     await act(async () => {
@@ -143,7 +143,7 @@ describe("useSettingsDraft", () => {
     let publish: ((snapshot: LassoSettings, origin?: SettingsChangeOrigin) => void) | undefined;
     const settings: SettingsStore = {
       get: async () => initial,
-      set: () => writes.shift()!.promise,
+      set: () => present(writes.shift()).promise,
       subscribe: (listener) => {
         publish = listener;
         return () => {};
@@ -154,8 +154,8 @@ describe("useSettingsDraft", () => {
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
     act(() => {
-      draft!.patch({ backend: "dom" });
-      draft!.patch({ highContrast: true });
+      present(draft).patch({ backend: "dom" });
+      present(draft).patch({ highContrast: true });
     });
     first.reject(new Error("storage unavailable"));
     await act(async () => {
@@ -172,7 +172,7 @@ describe("useSettingsDraft", () => {
     expect(draft?.current?.backend).toBe(initial.backend);
     expect(draft?.saveError).toBe(true);
 
-    act(() => draft!.patch({ highContrast: false }));
+    act(() => present(draft).patch({ highContrast: false }));
     expect(draft?.saveError).toBe(false);
   });
 
@@ -190,7 +190,7 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(DEFAULT_SETTINGS));
 
-    act(() => draft!.patch({ pillPosition: { x: 12 } }));
+    act(() => present(draft).patch({ pillPosition: { x: 12 } }));
 
     await waitFor(() => expect(draft?.current?.pillPosition).toEqual({ x: 12, y: 96 }));
   });
@@ -211,7 +211,7 @@ describe("useSettingsDraft", () => {
     let draft: SettingsDraft | undefined;
     const view = render(<Harness settings={first} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(DEFAULT_SETTINGS));
-    act(() => draft!.patch({ highContrast: true }));
+    act(() => present(draft).patch({ highContrast: true }));
 
     view.rerender(<Harness settings={second} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(newest));

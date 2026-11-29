@@ -40,7 +40,8 @@ describe("createDocumentAuth", () => {
     try {
       auth.credentials();
     } catch (e) {
-      expect((e as XApiError).kind).toBe("auth");
+      expect(e).toBeInstanceOf(XApiError);
+      expect(e).toMatchObject({ kind: "auth" });
     }
   });
 });

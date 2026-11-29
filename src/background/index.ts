@@ -123,11 +123,11 @@ chrome.runtime.onMessage.addListener((msg: unknown, sender, sendResponse) => {
     void storageAccessReady
       .then(() =>
         msg.operation === "read"
-          ? dataLifecycle.readFilter(msg.defaultLanguages)
+          ? dataLifecycle.readFilter(msg.defaultLanguages).then((state) => ({ state }))
           : dataLifecycle.commandFilter(msg.command, msg.defaultLanguages),
       )
       .then(
-        (state) => sendResponse({ ok: true, state }),
+        (reply) => sendResponse({ ok: true, ...reply }),
         (error: unknown) =>
           sendResponse({
             ok: false,

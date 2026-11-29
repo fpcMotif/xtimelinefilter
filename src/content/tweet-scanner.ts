@@ -95,7 +95,7 @@ export function createTweetScanner(
   return {
     start() {
       scanExisting();
-      const target = root.nodeType === Node.DOCUMENT_NODE ? (root as Document).body : root;
+      const target = "body" in root ? root.body : root;
       observer.observe(target, {
         attributes: true,
         attributeFilter: ["data-testid"],

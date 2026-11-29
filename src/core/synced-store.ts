@@ -73,16 +73,17 @@ export function syncedStore<T extends object>(
   let confirmedRevision = 0;
 
   const merge = (raw: unknown): T => {
-    const stored = (isPlainObject(raw) ? raw : {}) as Partial<T>;
-    const out = { ...defaults, ...stored };
+    const stored: Record<string, unknown> = isPlainObject(raw) ? raw : {};
+    const out: T = { ...defaults, ...stored };
     // Backfill nested object defaults one level deep: a shallow spread lets a
     // stored nested object replace the whole default, silently dropping any key
     // added to the default in a later version (a migration foot-gun).
     // Arrays and non-objects are still replaced wholesale.
-    for (const k of Object.keys(defaults) as (keyof T)[]) {
-      if (isPlainObject(defaults[k])) {
-        const sv = stored[k];
-        out[k] = (isPlainObject(sv) ? { ...defaults[k], ...sv } : defaults[k]) as T[keyof T];
+    for (const k of Object.keys(defaults)) {
+      const defaultValue: unknown = Reflect.get(defaults, k);
+      if (isPlainObject(defaultValue)) {
+        const sv: unknown = stored[k];
+        Reflect.set(out, k, isPlainObject(sv) ? { ...defaultValue, ...sv } : defaultValue);
       }
     }
     return out;
@@ -101,14 +102,7 @@ export function syncedStore<T extends object>(
     return changed;
   };
   const updateCache = (): boolean => {
-    let optimistic: PendingWrite<T> | undefined;
-    for (let index = pendingWrites.length - 1; index >= 0; index -= 1) {
-      const write = pendingWrites[index]!;
-      if (!write.supersededByExternalEvent) {
-        optimistic = write;
-        break;
-      }
-    }
+    const optimistic = pendingWrites.findLast((write) => !write.supersededByExternalEvent);
     const next = optimistic?.next ?? confirmed;
     const changed = !samePayload(cache, next);
     cache = next;

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
 import * as fc from "fast-check";
 
 import { createCollectionsClient, type SavedByGesture } from "@/content/collections-client";
+import { isRecord } from "@/core/is-record";
 import { requestCollections } from "@/core/protocol/collections";
 
 const TYPE = "lasso:collections";
@@ -30,13 +32,14 @@ function clearingWorker(clearBeforeMessage: number) {
       sequence += 1;
       return { ok: true, token: { epoch: epochId(epoch), sequence } };
     }
-    if ((message.token as Token).epoch !== epochId(epoch)) {
+    const messageToken = message.token;
+    if (!isRecord(messageToken) || messageToken.epoch !== epochId(epoch)) {
       return { ok: false, error: "Privacy Clear intervened" };
     }
     appliedInEpoch.push(epoch);
     return { ok: true };
   };
-  globalThis.chrome = { runtime: { sendMessage } } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage } });
   return { appliedInEpoch };
 }
 
@@ -53,8 +56,11 @@ function oneFenceProperty(undoSave: UndoSave) {
 }
 
 async function preFixUndoSave({ folderId, statusId, createdSavedPost }: SavedByGesture) {
-  const token = async () =>
-    ((await requestCollections({ type: TYPE, operation: "begin" })) as { token: Token }).token;
+  const token = async (): Promise<Token> => {
+    const response = await requestCollections({ type: TYPE, operation: "begin" });
+    if (!("token" in response)) throw new TypeError("begin returned no token");
+    return response.token;
+  };
   await requestCollections({
     type: TYPE,
     operation: "remove-from-folder",
@@ -73,7 +79,7 @@ async function preFixUndoSave({ folderId, statusId, createdSavedPost }: SavedByG
 }
 
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", { storage: globalThis.chrome?.storage });
 });
 
 describe("bug eadd39d: one undo gesture is one fence", () => {

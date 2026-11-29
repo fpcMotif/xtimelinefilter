@@ -23,12 +23,18 @@ export interface HoverTracker {
   dispose(): void;
 }
 
+function isElementTarget(target: unknown): target is Element {
+  return (
+    typeof target === "object" && target !== null && "nodeType" in target && target.nodeType === 1
+  );
+}
+
 export function installHoverTracker(deps: HoverTrackerDeps): HoverTracker {
   const doc = deps.doc ?? document;
   let hoveredSticky: Element | null = null;
 
   const handler = (e: MouseEvent): void => {
-    const t = deps.resolve((e.target as Element | null) ?? null);
+    const t = deps.resolve(isElementTarget(e.target) ? e.target : null);
     if (t) hoveredSticky = t;
     deps.onHover(t);
   };

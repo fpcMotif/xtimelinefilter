@@ -12,7 +12,7 @@ const SURFACE_COPY: Record<keyof LassoSettings["surfaces"], string> = {
   pill: "Floating pill",
   palette: "Command palette",
 };
-const SURFACES = Object.keys(SURFACE_COPY) as Array<keyof LassoSettings["surfaces"]>;
+const SURFACES: Array<keyof LassoSettings["surfaces"]> = ["pill", "palette"];
 
 const styles = stylex.create({
   colGap2_5: {
@@ -140,7 +140,7 @@ export function SurfaceOptions({
           value={hotkeyDraft}
           aria-invalid={!!hotkeyError}
           aria-describedby={hotkeyError ? "palette-hotkey-error" : undefined}
-          onChange={(e) => changeHotkey((e.currentTarget as HTMLInputElement).value)}
+          onChange={(e) => changeHotkey(e.currentTarget.value)}
         />
         {hotkeyError && (
           <p id="palette-hotkey-error" role="alert" {...stylex.props(styles.errorText)}>
@@ -174,7 +174,7 @@ export function PresetManager({ store }: { store: FilterStore }) {
           aria-label="New preset name"
           placeholder="Save the current selection as…"
           value={draftName}
-          onInput={(e) => setDraftName((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e) => setDraftName(e.currentTarget.value)}
           sx={styles.flex1}
         />
         <Button

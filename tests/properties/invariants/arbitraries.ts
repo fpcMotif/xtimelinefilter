@@ -1,18 +1,11 @@
 import * as fc from "fast-check";
 
-import { CRITERIA, LINK_DEST_LABELS } from "@/core/filter-criteria";
+import { CRITERIA, LINK_DESTS } from "@/core/filter-criteria";
 import { defaultFilterState, normalizeFilterState } from "@/core/filter-domain";
-import type {
-  Facets,
-  FilterMode,
-  FilterPreset,
-  FilterState,
-  LinkDest,
-  LinkRule,
-} from "@/core/filter-types";
+import type { Facets, FilterMode, FilterPreset, FilterState, LinkRule } from "@/core/filter-types";
 
 export const CRITERION_IDS = CRITERIA.map((criterion) => criterion.id);
-export const LINK_DESTS = Object.keys(LINK_DEST_LABELS) as LinkDest[];
+export { LINK_DESTS };
 export const MODES: readonly FilterMode[] = ["off", "only", "hide"];
 
 export const DEFAULTS = defaultFilterState(["en"]);

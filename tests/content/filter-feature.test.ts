@@ -5,7 +5,7 @@ import { createHighContrastHosts } from "@/content/high-contrast-hosts";
 import type { HighContrastHosts } from "@/content/high-contrast-hosts";
 import * as surfaceMount from "@/content/surface-mount";
 import { createFilterStore } from "@/core/filter-store";
-import type { FilterStore } from "@/core/filter-store";
+import { present, instanceOf } from "@/core/narrow";
 import { createSettings } from "@/core/settings";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 
@@ -58,7 +58,7 @@ describe("COLLAPSE_CSS", () => {
 
   it("keeps every stub visible unless compact mode is on", () => {
     const { article, stub } = mountCollapsedCell();
-    (stub.parentElement as HTMLElement).setAttribute("data-lasso-traceless", "");
+    instanceOf(HTMLElement, stub.parentElement).setAttribute("data-lasso-traceless", "");
     expect(getComputedStyle(article).display).toBe("none");
     expect(getComputedStyle(stub).display).toBe("block");
   });
@@ -69,9 +69,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 /** Persist a filter config so the feature's store loads it (only-my-languages: ja). */
 async function persistOnlyJa(): Promise<void> {
-  await (
-    chrome.storage.sync as unknown as { set(items: Record<string, unknown>): Promise<void> }
-  ).set({
+  await chrome.storage.sync.set({
     [STORAGE_KEYS.filter]: {
       enabled: true,
       criteria: {},
@@ -102,7 +100,8 @@ function addCell(lang = "en"): HTMLElement {
   document.body.appendChild(cell);
   return cell;
 }
-const articleOf = (cell: Element) => cell.querySelector('article[data-testid="tweet"]') as Element;
+const articleOf = (cell: Element) =>
+  instanceOf(Element, cell.querySelector('article[data-testid="tweet"]'));
 const collapseStyle = () =>
   [...document.head.querySelectorAll("style")].find((s) => s.textContent === COLLAPSE_CSS) ?? null;
 const host = () => document.getElementById("lasso-filter-surfaces");
@@ -132,18 +131,21 @@ describe("installFilterFeature", () => {
     // The page-level collapse CSS is injected into <head>, and the surfaces host
     // is attached to the body with an open Shadow root.
     expect(collapseStyle()).toBeTruthy();
-    const surfaceHost = host()!;
+    const surfaceHost = present(host());
     expect(surfaceHost).toBeTruthy();
     expect(surfaceHost.shadowRoot).toBeTruthy();
     expect(surfaceHost.hasAttribute("data-hc")).toBe(false); // not high-contrast
 
     // The default pill surface (surfaces.pill: true) renders into the Shadow root.
-    const shadow = surfaceHost.shadowRoot!;
+    const shadow = present(surfaceHost.shadowRoot);
     expect(shadow.querySelector("[data-funnel-pill-root]")).toBeTruthy();
 
     // Opening the pill mounts its <FilterPanel>, which reads hiddenCount() — the
     // seam the feature wires from the applier to the surface manager (line 66).
-    const pillButton = shadow.querySelector("[data-funnel-pill-root] button") as HTMLElement;
+    const pillButton = instanceOf(
+      HTMLElement,
+      shadow.querySelector("[data-funnel-pill-root] button"),
+    );
     pillButton.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
     await flush(); // Preact batches the setOpen state update
     expect(shadow.querySelector('[role="dialog"]')).toBeTruthy(); // popover opened
@@ -200,7 +202,7 @@ describe("installFilterFeature", () => {
     });
 
     feature.classify(articleOf(cell));
-    (cell.querySelector("[data-lasso-filter-stub]") as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector("[data-lasso-filter-stub]")).click();
     store.setCompactHidden(true);
     expect(cell.hasAttribute("data-lasso-show")).toBe(true);
     expect(document.documentElement.hasAttribute("data-lasso-compact")).toBe(true);
@@ -222,7 +224,7 @@ describe("installFilterFeature", () => {
       highContrastHosts,
       scope: () => ({ kind: "home" }),
     });
-    const surfaceHost = host()!;
+    const surfaceHost = present(host());
     expect(surfaceHost.hasAttribute("data-hc")).toBe(false);
     await settings.set({ highContrast: true });
     expect(surfaceHost.hasAttribute("data-hc")).toBe(true);
@@ -287,7 +289,7 @@ describe("installFilterFeature", () => {
     store.setMode("kind:link", "off");
     store.bindScope("list:123", preset);
 
-    let scope = { kind: "home" } as ReturnType<Parameters<typeof installFilterFeature>[0]["scope"]>;
+    let scope: ReturnType<Parameters<typeof installFilterFeature>[0]["scope"]> = { kind: "home" };
     const feature = await installFilterFeature({
       settings,
       highContrastHosts,
@@ -403,7 +405,7 @@ describe("installFilterFeature", () => {
     const settings = createSettings();
     const load = vi.fn(() => Promise.reject(new Error("load unavailable")));
     const dispose = vi.fn();
-    const store = { load, dispose } as unknown as FilterStore;
+    const store = Object.assign(createFilterStore({ navLanguages: ["en"] }), { load, dispose });
     const highContrastHosts = createHighContrastHosts(settings, false);
 
     try {

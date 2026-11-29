@@ -5,7 +5,7 @@ import { STORAGE_KEYS } from "@/core/storage-keys";
 
 describe("syncArea / localArea", () => {
   it("fall back to the matching chrome.storage area without runtime messaging", async () => {
-    const chromeMock = (globalThis as unknown as { chrome: typeof chrome }).chrome;
+    const chromeMock = globalThis.chrome;
     const syncSpy = vi.spyOn(chromeMock.storage.sync, "get");
     const localSpy = vi.spyOn(chromeMock.storage.local, "get");
 
@@ -17,7 +17,7 @@ describe("syncArea / localArea", () => {
   });
 
   it("keeps raw storage distinct for the background owner", async () => {
-    const chromeMock = (globalThis as unknown as { chrome: typeof chrome }).chrome;
+    const chromeMock = globalThis.chrome;
     const localSpy = vi.spyOn(chromeMock.storage.local, "get");
 
     await rawLocalArea().get("background-private-key");

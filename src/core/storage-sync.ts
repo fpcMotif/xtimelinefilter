@@ -38,7 +38,7 @@ export function watchStorageKey(
   onChange: (change: StorageKeyChange) => void,
 ): () => void {
   try {
-    const extension = (globalThis as { chrome?: typeof chrome }).chrome;
+    const extension = typeof chrome === "undefined" ? undefined : chrome;
     const runtimeMessages = extension?.runtime?.onMessage;
     const runtimeId = extension?.runtime?.id;
     const worker = extension?.runtime ? backgroundSenderIdentity(extension.runtime) : null;

@@ -39,7 +39,7 @@ export function getTweetType(article: Element): TweetType {
   if (article.closest(Selectors.PROMOTED_ANCESTOR)) return "promoted";
   const social = article.querySelector(Selectors.SOCIAL_CONTEXT);
   if (!social) return "tweet";
-  return /promoted/i.test(social.textContent as string) ? "promoted" : "retweet";
+  return /promoted/i.test(social.textContent ?? "") ? "promoted" : "retweet";
 }
 
 function isTweet(el: Element | null): el is Element {

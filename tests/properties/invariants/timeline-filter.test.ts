@@ -5,6 +5,7 @@ import * as fc from "fast-check";
 import { CRITERIA_BY_ID } from "@/core/filter-criteria";
 import { activeCriteriaCount } from "@/core/filter-projection";
 import type { Facets } from "@/core/filter-types";
+import { present } from "@/core/narrow";
 import { decide } from "@/core/timeline-filter";
 
 import { CRITERION_IDS, DEFAULTS, facetsArb, stateArb } from "./arbitraries";
@@ -42,7 +43,7 @@ describe("timeline-filter invariants", () => {
   test("hide wins: a matching hide criterion hides whatever else is set", () => {
     fc.assert(
       fc.property(facetsArb, stateArb, fc.constantFrom(...CRITERION_IDS), (facets, state, id) => {
-        fc.pre(CRITERIA_BY_ID.get(id)!.matches(facets, state));
+        fc.pre(present(CRITERIA_BY_ID.get(id)).matches(facets, state));
         expect(decide(facets, { ...state, criteria: { ...state.criteria, [id]: "hide" } })).toBe(
           "hide",
         );
@@ -71,7 +72,7 @@ describe("timeline-filter invariants", () => {
         facetsArb,
         stateArb,
         fc.string().filter((id) => !CRITERIA_BY_ID.has(id)),
-        fc.constantFrom("only", "hide") as fc.Arbitrary<"only" | "hide">,
+        fc.constantFrom<"only" | "hide">("only", "hide"),
         (facets, state, id, mode) => {
           const noisy = { ...state, criteria: { ...state.criteria, [id]: mode } };
           expect(decide(facets, noisy)).toBe(decide(facets, state));
@@ -84,7 +85,7 @@ describe("timeline-filter invariants", () => {
     fc.assert(
       fc.property(facetsArb, stateArb, (facets, state) => {
         fc.pre(facets.lang !== null);
-        const upper = { ...facets, lang: facets.lang!.toUpperCase() };
+        const upper = { ...facets, lang: present(facets.lang).toUpperCase() };
         expect(decide(upper, state)).toBe(decide(facets, state));
       }),
     );
@@ -93,9 +94,9 @@ describe("timeline-filter invariants", () => {
   test("kind:text excludes every other kind (exhaustive over 32 flag sets)", () => {
     const others = ["kind:photo", "kind:video", "kind:quote", "kind:link"];
     for (const facets of allFlagFacets()) {
-      if (!CRITERIA_BY_ID.get("kind:text")!.matches(facets, DEFAULTS)) continue;
+      if (!present(CRITERIA_BY_ID.get("kind:text")).matches(facets, DEFAULTS)) continue;
       for (const id of others)
-        expect(CRITERIA_BY_ID.get(id)!.matches(facets, DEFAULTS)).toBe(false);
+        expect(present(CRITERIA_BY_ID.get(id)).matches(facets, DEFAULTS)).toBe(false);
     }
   });
 

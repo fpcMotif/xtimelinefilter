@@ -1,16 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "preact/hooks";
 
-import { LINK_DEST_LABELS } from "@/core/filter-criteria";
+import { isLinkDest, LINK_DEST_LABELS, LINK_DESTS } from "@/core/filter-criteria";
 import type { FilterStore } from "@/core/filter-store";
-import type { LinkDest } from "@/core/filter-types";
 import { Button, Input } from "@/ui/components";
 import { select } from "@/ui/select.stylex";
 import { tokens } from "@/ui/tokens.stylex";
 import { useSignalValue } from "@/ui/use-signal-value";
 
 const DEST_LABELS = LINK_DEST_LABELS;
-const DESTS = Object.keys(DEST_LABELS) as LinkDest[];
+const DESTS = LINK_DESTS;
 
 const styles = stylex.create({
   container: {
@@ -174,7 +173,7 @@ export function MyLanguagesEditor({ store }: { store: FilterStore }) {
           aria-label="Language to add (BCP-47)"
           placeholder="e.g. ja"
           value={draft}
-          onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e) => setDraft(e.currentTarget.value)}
         />
         <Button
           variant="secondary"
@@ -193,10 +192,10 @@ export function MyLanguagesEditor({ store }: { store: FilterStore }) {
 export function LinkRulesEditor({ store }: { store: FilterStore }) {
   const { linkRules } = useSignalValue(store.state);
   const [host, setHost] = useState("");
-  const [dest, setDest] = useState<LinkDest>("article");
+  const [dest, setDest] = useState<string>("article");
 
   const add = () => {
-    if (!DESTS.includes(dest)) return; // storage hygiene: the select can't be trusted forever
+    if (!isLinkDest(dest)) return; // storage hygiene: the select can't be trusted forever
     store.setLinkRules([...linkRules, { host: host.trim().toLowerCase(), dest }]);
     setHost("");
     setDest("article");
@@ -226,13 +225,13 @@ export function LinkRulesEditor({ store }: { store: FilterStore }) {
           aria-label="Rule host"
           placeholder="e.g. lobste.rs"
           value={host}
-          onInput={(e) => setHost((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e) => setHost(e.currentTarget.value)}
           sx={styles.ruleInput}
         />
         <select
           aria-label="Rule destination"
           value={dest}
-          onChange={(e) => setDest((e.currentTarget as HTMLSelectElement).value as LinkDest)}
+          onChange={(e) => setDest(e.currentTarget.value)}
           {...stylex.props(styles.select)}
         >
           {DESTS.map((d) => (

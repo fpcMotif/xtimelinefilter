@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createFolderPickerController, type FolderSource } from "@/core/folder-picker-controller";
+import { present } from "@/core/narrow";
 import type { Folder, PostCapture } from "@/packages/folders/types";
 
 const folder = (folderId: string, name: string): Folder => ({
@@ -39,7 +40,7 @@ describe("FolderPickerController", () => {
     expect(view.status).toBe("ready");
     expect(view.rows.map((row) => row.folder.name)).toEqual(["Alpha", "Beta"]);
     expect(view.rows.map((row) => row.holding)).toEqual([false, true]);
-    expect(Object.isFrozen(view.rows[0]!.folder)).toBe(true);
+    expect(Object.isFrozen(present(view.rows[0]).folder)).toBe(true);
   });
 
   it("skips the holding read when the capture carries no statusId", async () => {

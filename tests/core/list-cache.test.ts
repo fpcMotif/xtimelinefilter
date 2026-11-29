@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
+
 import {
   createListCache,
   createWorkerListCatalogPort,
@@ -22,7 +24,7 @@ function catalogPort(overrides: Partial<ListCatalogPort> = {}): ListCatalogPort 
     read: vi.fn(async () => null),
     all: vi.fn(async () => []),
     begin: vi.fn(async () => ({ epoch: "00000000-0000-4000-8000-000000000001", sequence: 1 })),
-    commit: vi.fn(async (_owner, _token, lists) => lists),
+    commit: vi.fn<ListCatalogPort["commit"]>(async (_owner, _token, lists) => lists),
     ...overrides,
   };
 }
@@ -37,7 +39,7 @@ describe("createListCache", () => {
       return { ok: true, lists: request.operation === "read" ? A_LISTS : [] };
     });
     const previous = globalThis.chrome;
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
     try {
       const port = createWorkerListCatalogPort();
 
@@ -112,7 +114,7 @@ describe("createListCache", () => {
         : { ok: true, lists: A_LISTS },
     );
     const previous = globalThis.chrome;
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
     try {
       await expect(createListCache(async () => A_LISTS).refresh(A)).resolves.toEqual(A_LISTS);
     } finally {

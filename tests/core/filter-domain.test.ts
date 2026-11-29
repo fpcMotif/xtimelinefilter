@@ -15,6 +15,7 @@ import {
   selectionChanged,
 } from "@/core/filter-domain";
 import type { FilterState } from "@/core/filter-types";
+import { present } from "@/core/narrow";
 
 /**
  * A scope's binding key (spec #31). Null is a policy answer, not a missing name:
@@ -439,7 +440,7 @@ describe("FilterCommand", () => {
     const base = defaultFilterState(["en"]);
     const rules = [{ host: "example.com", dest: "article" as const }];
     const withRules = applyFilterCommand(base, { type: "set-link-rules", rules });
-    rules[0]!.host = "changed.example";
+    present(rules[0]).host = "changed.example";
     const enabled = applyFilterCommand(withRules, { type: "set-enabled", on: false });
     const compact = applyFilterCommand(enabled, { type: "set-compact-hidden", on: true });
     const saved = applyFilterCommand(compact, { type: "save-preset", id: "p", name: "One" });

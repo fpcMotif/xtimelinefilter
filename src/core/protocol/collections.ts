@@ -375,7 +375,10 @@ const REQUEST_KEYS: Record<CollectionsOperation, readonly string[]> = {
  * authority — a second hand-kept list is a second thing to forget. A capability
  * table can walk this and be exhaustive by construction.
  */
-export const COLLECTIONS_OPERATIONS = Object.keys(REQUEST_KEYS) as CollectionsOperation[];
+const isOperation = (value: unknown): value is CollectionsOperation =>
+  typeof value === "string" && Object.hasOwn(REQUEST_KEYS, value);
+
+export const COLLECTIONS_OPERATIONS = Object.keys(REQUEST_KEYS).filter(isOperation);
 
 /**
  * The operations that change data, and so must carry a Clear fence. Also
@@ -385,9 +388,6 @@ export const COLLECTIONS_OPERATIONS = Object.keys(REQUEST_KEYS) as CollectionsOp
 export const COLLECTIONS_WRITES = COLLECTIONS_OPERATIONS.filter((operation) =>
   REQUEST_KEYS[operation].includes("token"),
 );
-
-const isOperation = (value: unknown): value is CollectionsOperation =>
-  typeof value === "string" && Object.hasOwn(REQUEST_KEYS, value);
 
 /** Fails closed: an unknown operation, an extra key or a wrong type is rejected. */
 export function isCollectionsRequest(msg: unknown): msg is CollectionsRequest {
@@ -560,7 +560,10 @@ const isReplicaStatus = (value: unknown): value is CollectionReplicaStatus =>
   nonNegativeInt(value.conflicts);
 
 /** Exact key set per successful response, so a stray field is a failure. */
-function validateSuccess(request: CollectionsRequest, response: Record<string, unknown>): boolean {
+function validateSuccess(
+  request: CollectionsRequest,
+  response: Record<string, unknown>,
+): response is Record<string, unknown> & CollectionsResponse {
   const payload = { ...response };
   delete payload.ok;
   const only = (key: string, check: (value: unknown) => boolean): boolean =>
@@ -572,12 +575,12 @@ function validateSuccess(request: CollectionsRequest, response: Record<string, u
     case "list-folders":
       return only(
         "folders",
-        (value) => boundedArray(value, MAX_STORED_FOLDERS) && (value as unknown[]).every(isFolder),
+        (value) => boundedArray(value, MAX_STORED_FOLDERS) && value.every(isFolder),
       );
     case "folders-holding":
       return only(
         "folderIds",
-        (value) => boundedArray(value, MAX_LIVE_FOLDERS) && (value as unknown[]).every(folderId),
+        (value) => boundedArray(value, MAX_LIVE_FOLDERS) && value.every(folderId),
       );
     case "create-folder":
       return only("folder", isFolder);
@@ -592,7 +595,7 @@ function validateSuccess(request: CollectionsRequest, response: Record<string, u
     case "list-bookmark-evidence":
       return only(
         "evidence",
-        (value) => boundedArray(value, MAX_EVIDENCE_ROWS) && (value as unknown[]).every(isEvidence),
+        (value) => boundedArray(value, MAX_EVIDENCE_ROWS) && value.every(isEvidence),
       );
     case "count-folder":
       return only("count", nonNegativeInt);
@@ -613,7 +616,14 @@ function validateSuccess(request: CollectionsRequest, response: Record<string, u
     case "sync-now":
     case "replica-status":
       return only("replicaStatus", isReplicaStatus);
-    default:
+    case "rename-folder":
+    case "reorder-folders":
+    case "delete-folder":
+    case "remove-from-folder":
+    case "delete-saved-post":
+    case "set-note":
+    case "set-tags":
+    case "record-bookmark-evidence":
       // Every write answers with an acknowledgement and nothing else.
       return Object.keys(payload).length === 0;
   }
@@ -638,5 +648,5 @@ export async function requestCollections(
     throw new Error(response.error);
   }
   if (!validateSuccess(request, response)) throw new Error("Invalid collections response");
-  return response as CollectionsResponse;
+  return response;
 }

@@ -3,12 +3,32 @@ import { describe, expect, it, vi } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
 
 import { createFilterStore } from "@/core/filter-store";
-import { createSettings, type LassoSettings, type SettingsStore } from "@/core/settings";
+import { isRecord } from "@/core/is-record";
+import { present, instanceOf } from "@/core/narrow";
+import {
+  createSettings,
+  type LassoSettings,
+  type SettingsPatch,
+  type SettingsStore,
+} from "@/core/settings";
 import { PopupApp } from "@/popup/PopupApp";
 
 import { createMemoryArea as fakeStorage } from "../helpers/chrome-fake";
 
 const KEY = "lasso:filter";
+
+const applyPatch = (current: LassoSettings, patch: SettingsPatch): LassoSettings => ({
+  ...current,
+  ...patch,
+  surfaces: {
+    pill: patch.surfaces?.pill ?? current.surfaces.pill,
+    palette: patch.surfaces?.palette ?? current.surfaces.palette,
+  },
+  pillPosition: {
+    x: patch.pillPosition?.x ?? current.pillPosition.x,
+    y: patch.pillPosition?.y ?? current.pillPosition.y,
+  },
+});
 
 function configuredSettings(initial: Partial<LassoSettings> = {}) {
   let current: LassoSettings = {
@@ -26,7 +46,7 @@ function configuredSettings(initial: Partial<LassoSettings> = {}) {
   const subscribers = new Set<(next: LassoSettings) => void>();
   const settings: SettingsStore = {
     get: vi.fn(async () => current),
-    set: vi.fn(async (patch) => ({ ...current, ...patch })),
+    set: vi.fn(async (patch: SettingsPatch) => applyPatch(current, patch)),
     subscribe(listener) {
       subscribers.add(listener);
       return () => subscribers.delete(listener);
@@ -259,15 +279,16 @@ describe("PopupApp — the toolbar remote", () => {
         filter={filter}
       />,
     );
-    const box = (await waitFor(() =>
-      r.getByRole("checkbox", { name: "Timeline filter" }),
-    )) as HTMLInputElement;
+    const box = instanceOf(
+      HTMLInputElement,
+      await waitFor(() => r.getByRole("checkbox", { name: "Timeline filter" })),
+    );
     expect(box.checked).toBe(true);
     fireEvent.click(box);
     expect(filter.state.value.enabled).toBe(false);
     await waitFor(() => {
-      const persisted = storage.data[KEY] as { enabled: boolean } | undefined;
-      expect(persisted?.enabled).toBe(false);
+      const persisted = storage.data[KEY];
+      expect(isRecord(persisted) ? persisted.enabled : undefined).toBe(false);
     });
   });
 
@@ -286,12 +307,12 @@ describe("PopupApp — the toolbar remote", () => {
     const control = await waitFor(() => r.getByRole("checkbox", { name: "Timeline filter" }));
     const describedBy = control.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toMatch(/1\s*filter armed/);
+    expect(document.getElementById(present(describedBy))?.textContent).toMatch(/1\s*filter armed/);
 
     // The name must not change when the state/count does.
     fireEvent.click(control);
     expect(r.getByRole("checkbox", { name: "Timeline filter" })).toBe(control);
-    expect(document.getElementById(describedBy!)?.textContent).toMatch(/1\s*filter off/);
+    expect(document.getElementById(present(describedBy))?.textContent).toMatch(/1\s*filter off/);
   });
 
   it("toggles the language gate", async () => {
@@ -318,7 +339,10 @@ describe("PopupApp — the toolbar remote", () => {
         filter={filter}
       />,
     );
-    const box = (await waitFor(() => r.getByLabelText("Hide filtered posts"))) as HTMLInputElement;
+    const box = instanceOf(
+      HTMLInputElement,
+      await waitFor(() => r.getByLabelText("Hide filtered posts")),
+    );
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     expect(filter.state.value.compactHidden).toBe(true);
@@ -400,8 +424,8 @@ describe("PopupApp — the toolbar remote", () => {
     const unsubscribe = vi.fn(() => {});
     const settings: SettingsStore = {
       get: vi.fn(async () => current),
-      set: vi.fn(async (patch) => ({ ...current, ...patch })),
-      subscribe: vi.fn((listener) => {
+      set: vi.fn(async (patch: SettingsPatch) => applyPatch(current, patch)),
+      subscribe: vi.fn((listener: (next: LassoSettings) => void) => {
         subscribers.add(listener);
         return () => {
           subscribers.delete(listener);

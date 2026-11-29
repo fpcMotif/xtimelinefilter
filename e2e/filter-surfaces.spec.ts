@@ -123,6 +123,7 @@ const CHROME_STUB = `(() => {
     const key = "lasso:filter";
     let state = (await storage.sync.get(key))[key] || filterDefaults(request.defaultLanguages);
     if (request.operation === "read") return { ok: true, state };
+    const stored = JSON.stringify(state);
     const command = request.command;
     switch (command.type) {
       case "cycle": {
@@ -161,7 +162,7 @@ const CHROME_STUB = `(() => {
       case "restore": state = command.state; break;
     }
     await storage.sync.set({ [key]: state });
-    return { ok: true, state };
+    return { ok: true, state, written: JSON.stringify(state) !== stored };
   };
   const coachCommand = async (command) => {
     const key = "lasso:coach";

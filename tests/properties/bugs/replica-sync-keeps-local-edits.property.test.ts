@@ -5,6 +5,7 @@ import * as fc from "fast-check";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import type { CacheObservation } from "@/core/cache-observation";
+import { present } from "@/core/narrow";
 import type { CollectionsRequest } from "@/core/protocol/collections";
 import { createCollectionStore } from "@/packages/folders";
 import type {
@@ -74,8 +75,11 @@ async function installation(remote: CollectionReplicaRemote) {
     convexDeviceKey: "shared-device-key",
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
-  const token = async () =>
-    ((await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation }).token;
+  const token = async (): Promise<CacheObservation> => {
+    const response = await run({ type: TYPE, operation: "begin" });
+    if (!("token" in response)) throw new TypeError("begin returned no token");
+    return response.token;
+  };
   return { run, token };
 }
 
@@ -90,12 +94,13 @@ describe("bug 0ad22ec: a stalled replica sync never blocks or overwrites local F
         async (first, renames) => {
           const { remote, pullStarted, releasePull, pushedNames } = stallingRemote();
           const { run, token } = await installation(remote);
-          const created = (await run({
+          const created = await run({
             type: TYPE,
             operation: "create-folder",
             name: first,
             token: await token(),
-          })) as { folder: { folderId: string } };
+          });
+          if (!("folder" in created)) throw new TypeError("create-folder returned no folder");
           const { folderId } = created.folder;
 
           const sync = run({ type: TYPE, operation: "sync-now" });
@@ -112,10 +117,15 @@ describe("bug 0ad22ec: a stalled replica sync never blocks or overwrites local F
           releasePull.resolve();
           await sync;
 
-          const last = renames.at(-1)!;
-          await expect(
-            run({ type: TYPE, operation: "list-folders", includeDeleted: false }),
-          ).resolves.toEqual({ folders: [expect.objectContaining({ folderId, name: last })] });
+          const last = present(renames.at(-1));
+          const listed = await run({
+            type: TYPE,
+            operation: "list-folders",
+            includeDeleted: false,
+          });
+          if (!("folders" in listed)) throw new TypeError("list-folders returned no folders");
+          expect(listed.folders).toHaveLength(1);
+          expect(listed.folders[0]).toMatchObject({ folderId, name: last });
           await run({ type: TYPE, operation: "sync-now" });
           expect(pushedNames.at(-1)).toBe(last);
         },

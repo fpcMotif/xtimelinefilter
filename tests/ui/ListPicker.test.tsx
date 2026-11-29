@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
 
 import type { ListCache } from "@/core/list-cache";
+import { present, instanceOf } from "@/core/narrow";
 import { createPickerController } from "@/core/picker-controller";
 import type { TweetAuthor } from "@/core/selection-store";
 import type { MembershipStore, Owner } from "@/packages/membership-store/types";
@@ -77,7 +78,7 @@ async function setup(
       onCreateList={onCreateList}
     />,
   );
-  const input = () => result.container.querySelector("input") as HTMLInputElement;
+  const input = () => instanceOf(HTMLInputElement, result.container.querySelector("input"));
   const optionsText = () =>
     [...result.container.querySelectorAll('[role="option"]')].map(
       (element) => element.querySelector("span")?.textContent,
@@ -113,34 +114,36 @@ describe("ListPicker", () => {
     await waitFor(() => expect(screen.optionsText()).toEqual(["Founders", "Friends"]));
     fireEvent.keyDown(screen.input(), { key: "ArrowDown" });
     fireEvent.keyDown(screen.input(), { key: "Enter" });
+    const friends: unknown = expect.objectContaining({ name: "Friends" });
     expect(screen.onEffect).toHaveBeenCalledWith({
       type: "chosen",
       owner: OWNER,
-      list: expect.objectContaining({ name: "Friends" }),
+      list: friends,
       authors: [{ screenName: "jane" }],
     });
-    fireEvent.click(screen.container.querySelector('[role="option"]')!);
+    fireEvent.click(present(screen.container.querySelector('[role="option"]')));
     expect(screen.onEffect).toHaveBeenCalledOnce();
   });
 
   it("keeps pointer down focus-only but accepts click option activation", async () => {
     const screen = await setup();
-    const option = screen.container.querySelector('[role="option"]')!;
+    const option = present(screen.container.querySelector('[role="option"]'));
     fireEvent.mouseDown(option);
     expect(screen.onEffect).not.toHaveBeenCalled();
 
     fireEvent.click(option);
+    const research: unknown = expect.objectContaining({ name: "Research" });
     expect(screen.onEffect).toHaveBeenCalledWith({
       type: "chosen",
       owner: OWNER,
-      list: expect.objectContaining({ name: "Research" }),
+      list: research,
       authors: [{ screenName: "jane" }],
     });
   });
 
   it("accepts Enter and Space on a writable row, and stops them at the picker", async () => {
     const screen = await setup();
-    const option = screen.container.querySelector('[role="option"]')!;
+    const option = present(screen.container.querySelector('[role="option"]'));
     const pageKeydown = vi.fn();
     document.addEventListener("keydown", pageKeydown);
     try {
@@ -153,7 +156,7 @@ describe("ListPicker", () => {
     expect(pageKeydown).toHaveBeenCalledTimes(1);
 
     const space = await setup();
-    fireEvent.keyDown(space.container.querySelector('[role="option"]')!, {
+    fireEvent.keyDown(present(space.container.querySelector('[role="option"]')), {
       key: " ",
     });
     expect(space.onEffect).toHaveBeenCalledTimes(1);
@@ -165,7 +168,7 @@ describe("ListPicker", () => {
     fireEvent.keyDown(screen.input(), { key: "ArrowUp" });
     fireEvent.keyDown(screen.input(), { key: "Tab" });
     const act = vi.spyOn(screen.picker, "act").mockReturnValueOnce(null);
-    fireEvent.click(screen.container.querySelector('[role="option"]')!);
+    fireEvent.click(present(screen.container.querySelector('[role="option"]')));
     expect(screen.onEffect).not.toHaveBeenCalled();
     act.mockRestore();
 
@@ -356,7 +359,7 @@ describe("ListPicker", () => {
       />,
       { container: mount },
     );
-    const input = shadow.querySelector<HTMLInputElement>("input")!;
+    const input = present(shadow.querySelector<HTMLInputElement>("input"));
     expect(shadow.activeElement).toBe(input);
 
     const event = new KeyboardEvent("keydown", {

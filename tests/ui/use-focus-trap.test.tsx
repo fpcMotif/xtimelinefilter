@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { act, render } from "@testing-library/preact";
 import { useRef } from "preact/hooks";
 
+import { present } from "@/core/narrow";
 import { focusWithoutScroll, scrollIntoViewWithin, useFocusTrap } from "@/ui/use-focus-trap";
 
 function Dialog({ empty = false }: { empty?: boolean }) {
@@ -160,11 +161,11 @@ describe("useFocusTrap", () => {
     shadow.appendChild(mount);
 
     render(<Dialog />, { container: mount });
-    const first = shadow.querySelector<HTMLButtonElement>("button")!;
+    const first = present(shadow.querySelector<HTMLButtonElement>("button"));
     expect(shadow.activeElement).toBe(first);
 
     const buttons = shadow.querySelectorAll<HTMLButtonElement>("button");
-    const last = buttons[buttons.length - 1]!;
+    const last = present(buttons[buttons.length - 1]);
     last.focus();
     const event = tab(last, false);
     expect(event.defaultPrevented).toBe(true);

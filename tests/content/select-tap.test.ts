@@ -10,6 +10,22 @@ function click(target: EventTarget, init: MouseEventInit = {}): MouseEvent {
   return evt;
 }
 
+function captureListener(target: Document, type: string) {
+  const holder: { listener?: EventListenerOrEventListenerObject } = {};
+  vi.spyOn(target, "addEventListener").mockImplementation(
+    (name: string, cb: EventListenerOrEventListenerObject | null) => {
+      if (name === type && cb) holder.listener = cb;
+    },
+  );
+  const listener = () => holder.listener;
+  const fire = (event: unknown): void => {
+    const cb = listener();
+    if (typeof cb !== "function") throw new TypeError(`${type} listener was not registered`);
+    Reflect.apply(cb, undefined, [event]);
+  };
+  return { fire, listener };
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
 });
@@ -155,17 +171,11 @@ describe("installSelectTap", () => {
   it("falls back to e.target when composedPath is absent", () => {
     const article = document.createElement("article");
     document.body.appendChild(article);
-    let handler: ((e: unknown) => void) | undefined;
-    vi.spyOn(document, "addEventListener").mockImplementation(((
-      type: string,
-      cb: EventListenerOrEventListenerObject,
-    ) => {
-      if (type === "click") handler = cb as unknown as (e: unknown) => void;
-    }) as typeof document.addEventListener);
+    const { fire } = captureListener(document, "click");
     const resolveTarget = vi.fn(() => article);
     installSelectTap({ isActive: () => true, resolveTarget, onToggle: () => {} });
 
-    handler!({
+    fire({
       isTrusted: true,
       button: 0,
       composedPath: undefined,
@@ -192,13 +202,9 @@ describe("installSelectTap", () => {
   });
 
   it("supports a custom doc", () => {
-    const listeners: Record<string, (e: unknown) => void> = {};
-    const fakeDoc = {
-      addEventListener: vi.fn((type: string, cb: (e: unknown) => void) => {
-        listeners[type] = cb;
-      }),
-      removeEventListener: vi.fn(),
-    } as unknown as Document;
+    const fakeDoc = document.implementation.createHTMLDocument("");
+    const { fire, listener } = captureListener(fakeDoc, "click");
+    const removeSpy = vi.spyOn(fakeDoc, "removeEventListener").mockImplementation(() => {});
     const onToggle = vi.fn();
     const article = document.createElement("article");
     const dispose = installSelectTap({
@@ -208,7 +214,7 @@ describe("installSelectTap", () => {
       doc: fakeDoc,
     });
 
-    listeners.click!({
+    fire({
       isTrusted: true,
       button: 0,
       composedPath: () => [article],
@@ -219,6 +225,6 @@ describe("installSelectTap", () => {
     expect(onToggle).toHaveBeenCalledWith(article);
 
     dispose();
-    expect(fakeDoc.removeEventListener).toHaveBeenCalledWith("click", listeners.click, true);
+    expect(removeSpy).toHaveBeenCalledWith("click", listener(), true);
   });
 });

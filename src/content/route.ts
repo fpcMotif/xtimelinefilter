@@ -38,8 +38,8 @@ const HISTORY_PATH = /^\/i\/history(?:\/(?:likes|videos|articles|\d+))?\/?$/;
  */
 export function resolveScope(pathname: string): FilterScope | null {
   if (pathname === "/home") return { kind: "home" };
-  const list = LIST_PATH.exec(pathname);
-  if (list) return { kind: "list", listId: list[1]! };
+  const listId = LIST_PATH.exec(pathname)?.[1];
+  if (listId !== undefined) return { kind: "list", listId };
   if (BOOKMARKS_PATH.test(pathname)) return { kind: "bookmarks" };
   if (HISTORY_PATH.test(pathname)) return { kind: "history" };
   const handle = profileHandle(pathname);
@@ -118,11 +118,11 @@ const PROFILE_TABS = new Set([
 function profileHandle(pathname: string): string | null {
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length === 0 || segments.length > 2) return null;
-  const handle = segments[0]!;
-  if (!/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
+  const [handle, tab] = segments;
+  if (handle === undefined || !/^[A-Za-z0-9_]{1,15}$/.test(handle)) return null;
   const folded = handle.toLowerCase();
   if (RESERVED_ROOTS.has(folded)) return null;
-  if (segments.length === 2 && !PROFILE_TABS.has(segments[1]!)) return null;
+  if (segments.length === 2 && (tab === undefined || !PROFILE_TABS.has(tab))) return null;
   return folded;
 }
 
@@ -136,17 +136,24 @@ const listeners = new Set<() => void>();
 function ensurePatched(): void {
   if (patched) return;
   patched = true;
-  for (const name of ["pushState", "replaceState"] as const) {
-    const original = history[name];
-    history[name] = function patchedHistory(
-      this: History,
-      ...args: Parameters<History["pushState"]>
-    ) {
-      const result = original.apply(this, args);
-      for (const cb of listeners) cb();
-      return result;
-    } as History[typeof name];
-  }
+  const originalPushState = history.pushState;
+  const originalReplaceState = history.replaceState;
+  history.pushState = function patchedPushState(
+    this: History,
+    ...args: Parameters<History["pushState"]>
+  ) {
+    const result = originalPushState.apply(this, args);
+    for (const cb of listeners) cb();
+    return result;
+  };
+  history.replaceState = function patchedReplaceState(
+    this: History,
+    ...args: Parameters<History["replaceState"]>
+  ) {
+    const result = originalReplaceState.apply(this, args);
+    for (const cb of listeners) cb();
+    return result;
+  };
   window.addEventListener("popstate", () => {
     for (const cb of listeners) cb();
   });

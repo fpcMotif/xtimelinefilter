@@ -12,7 +12,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { render, waitFor } from "@testing-library/preact";
+import { render, waitFor, type RenderResult } from "@testing-library/preact";
 import type { VNode } from "preact";
 
 import { DEFAULT_KEYMAP } from "@/content/keyboard";
@@ -74,20 +74,16 @@ const LISTS: XList[] = [
   { id: "1", name: "Builders", memberCount: 48 },
   { id: "2", name: "ML papers", memberCount: 121 },
   { id: "3", name: "Friends irl", memberCount: 17 },
-] as XList[];
+];
 
 function fakeCache(opts: { cached?: XList[] | null; fresh?: () => Promise<XList[]> }): ListCache {
   const fresh = opts.fresh ?? (async () => opts.cached ?? []);
   return {
-    async lists({ force = false }: { force?: boolean } = {}) {
-      if (force) return fresh();
-      if (opts.cached?.length) return opts.cached;
-      return fresh();
+    async cached() {
+      return opts.cached ?? null;
     },
-    async search() {
-      return [];
-    },
-  } as unknown as ListCache;
+    refresh: fresh,
+  };
 }
 
 function seededFilter(): FilterStore {
@@ -197,7 +193,7 @@ ${shared.paneCss}
 
 /** Preact sets checked/value as DOM *properties*; innerHTML serialization drops
     them, so mirror them onto attributes before snapshotting. */
-function freezeFormState(container: HTMLElement): void {
+function freezeFormState(container: Element): void {
   for (const input of container.querySelectorAll("input")) {
     if (input.checked) input.setAttribute("checked", "");
     else input.removeAttribute("checked");
@@ -205,7 +201,7 @@ function freezeFormState(container: HTMLElement): void {
   }
 }
 
-async function snap(vnode: VNode, ready?: (r: ReturnType<typeof render>) => unknown) {
+async function snap(vnode: VNode, ready?: (r: RenderResult) => unknown) {
   const r = render(vnode);
   if (ready) await waitFor(() => ready(r));
   freezeFormState(r.container);
@@ -530,18 +526,18 @@ describe("design-card generator", () => {
           id: 1,
           kind: "success",
           title: "Added 3 people to Builders",
-        } as unknown as ActiveToast);
+        });
         const info = await t({
           id: 2,
           kind: "info",
           title: "Nothing to undo",
-        } as unknown as ActiveToast);
+        });
         const danger = await t({
           id: 3,
           kind: "danger",
           title: "Rate limited by X",
           line: "Stopped after 2 of 5. Try again in a few minutes.",
-        } as unknown as ActiveToast);
+        });
         return (
           section("success", success) + section("info", info) + section("danger (persists)", danger)
         );
@@ -583,24 +579,17 @@ describe("design-card generator", () => {
         });
         await error.open(AUTHORS.slice(0, 1));
 
-        const shot = (picker: ReturnType<typeof createPickerController>, header: string) =>
+        const shot = (picker: ReturnType<typeof createPickerController>) =>
           snap(
             <div style="position:relative;height:380px">
-              <ListPicker
-                picker={picker}
-                header={header}
-                selectedCount={2}
-                onPick={noop}
-                onCancel={noop}
-                onCreateList={noop}
-              />
+              <ListPicker picker={picker} onEffect={noop} onCancel={noop} onCreateList={noop} />
             </div>,
           );
         const grid = [
-          section("ready", await shot(ready, "Add 2 people to a List")),
-          section("loading", await shot(loading, "Add @jane to a List")),
-          section("empty", await shot(empty, "Add @jane to a List")),
-          section("error", await shot(error, "Add @jane to a List")),
+          section("ready", await shot(ready)),
+          section("loading", await shot(loading)),
+          section("empty", await shot(empty)),
+          section("error", await shot(error)),
         ].join("");
         return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">${grid}</div>`;
       },
@@ -659,10 +648,20 @@ describe("design-card generator", () => {
         file: "assign-tweet-overlay.html",
       },
       async () => {
-        const ghost = await snap(<TweetOverlay selected={false} visible onToggle={noop} />);
-        const selected = await snap(<TweetOverlay selected visible onToggle={noop} />);
+        const ghost = await snap(
+          <TweetOverlay screenName="jane" selected={false} visible onToggle={noop} />,
+        );
+        const selected = await snap(
+          <TweetOverlay screenName="jane" selected visible onToggle={noop} />,
+        );
         const tip = await snap(
-          <TweetOverlay selected visible onToggle={noop} tooltip="In Builders since June" />,
+          <TweetOverlay
+            screenName="jane"
+            selected
+            visible
+            onToggle={noop}
+            tooltip="In Builders since June"
+          />,
         );
         return `<div style="display:flex;gap:40px;padding:12px">${section("hover ghost", ghost)}${section("selected", selected)}${section("tooltip", tip)}</div>`;
       },
@@ -705,7 +704,11 @@ describe("design-card generator", () => {
               openOptions={noop}
               filter={seededFilter()}
               settings={createSettings(fakeStorage())}
-              mirrorStatus={async () => ({ ok: true, at: Date.now() - 3 * 60_000 })}
+              mirrorStatus={async () => ({
+                ok: true,
+                at: Date.now() - 3 * 60_000,
+                configId: "design-card",
+              })}
             />
           </div>,
           (r) => r.getByText("Active"),
@@ -784,8 +787,6 @@ describe("design-card generator", () => {
           <OptionsApp
             settings={createSettings(fakeStorage())}
             coach={createCoach(local)}
-            local={local}
-            sync={fakeStorage()}
             platform="mac"
             filter={seededFilter()}
           />,
@@ -1306,19 +1307,19 @@ ${section(
             title: "Filed 18 posts into Research",
             line: "4 already there · 140 filed this visit",
             actions: [{ label: "Undo", kbd: "Z", run: noop }],
-          } as unknown as ActiveToast);
+          });
           const partial = await t({
             id: 2,
             kind: "success",
             title: "Filed 9 posts into Read later",
             line: "2 couldn't be read and were skipped",
             actions: [{ label: "Undo", kbd: "Z", run: noop }],
-          } as unknown as ActiveToast);
+          });
           const offScope = await t({
             id: 3,
             kind: "info",
             title: "File what's loaded works on your Bookmarks page",
-          } as unknown as ActiveToast);
+          });
           return (
             section("success", filed) +
             section("success — some skipped", partial) +

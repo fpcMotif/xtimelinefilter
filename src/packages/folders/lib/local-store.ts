@@ -30,7 +30,14 @@ import type {
   SetTagsParams,
 } from "../types";
 import { mintFolderId } from "./ids";
-import { LocalCollectionReplica } from "./replica-store";
+import {
+  isBookmarkEvidence,
+  isFolder,
+  isFolderMembership,
+  isKeyPair,
+  isSavedPost,
+  LocalCollectionReplica,
+} from "./replica-store";
 import { applySchema, Indexes, FOLDERS_DB_NAME, FOLDERS_DB_VERSION, Stores } from "./schema";
 
 /** Tags are user-typed; bound them so one post can't grow without limit. */
@@ -158,7 +165,8 @@ export class LocalCollectionStore implements CollectionStore {
     const tx = this.tx([Stores.FOLDERS], "readonly");
     const req = tx.objectStore(Stores.FOLDERS).index(Indexes.FOLDERS_BY_SORT).getAll();
     await txDone(tx);
-    const all = req.result as Folder[];
+    const rows: unknown[] = req.result;
+    const all = rows.filter(isFolder);
     return includeDeleted ? all : all.filter((f) => f.deletedAt === null);
   }
 
@@ -167,8 +175,8 @@ export class LocalCollectionStore implements CollectionStore {
     const store = tx.objectStore(Stores.FOLDERS);
     const req = store.get(folderId);
     req.onsuccess = () => {
-      const folder = req.result as Folder | undefined;
-      if (folder) store.put({ ...folder, name, updatedAt: Date.now() });
+      const folder: unknown = req.result;
+      if (isFolder(folder)) store.put({ ...folder, name, updatedAt: Date.now() });
     };
     await txDone(tx);
   }
@@ -178,7 +186,8 @@ export class LocalCollectionStore implements CollectionStore {
     const store = tx.objectStore(Stores.FOLDERS);
     const req = store.index(Indexes.FOLDERS_BY_SORT).getAll();
     req.onsuccess = () => {
-      const all = req.result as Folder[];
+      const rows: unknown[] = req.result;
+      const all = rows.filter(isFolder);
       // Named folders take the front in the given order; the rest keep their
       // relative order behind them. An unknown id contributes nothing.
       const named = folderIds
@@ -203,8 +212,8 @@ export class LocalCollectionStore implements CollectionStore {
 
     const folderReq = folders.get(folderId);
     folderReq.onsuccess = () => {
-      const folder = folderReq.result as Folder | undefined;
-      if (folder) {
+      const folder: unknown = folderReq.result;
+      if (isFolder(folder)) {
         const now = Date.now();
         folders.put({ ...folder, deletedAt: now, updatedAt: now });
       }
@@ -220,7 +229,8 @@ export class LocalCollectionStore implements CollectionStore {
       // Placed after the ranged delete above, and IDB runs a transaction's
       // requests in placement order — so "still held" means held ELSEWHERE.
       for (const key of heldReq.result) {
-        const statusId = (key as [string, string])[1];
+        if (!isKeyPair(key)) continue;
+        const statusId = key[1];
         const stillHeldReq = memberships.index(Indexes.MEMBERSHIPS_BY_STATUS).count(statusId);
         stillHeldReq.onsuccess = () => {
           if (stillHeldReq.result === 0) this.purgePost(tx, statusId);
@@ -301,7 +311,8 @@ export class LocalCollectionStore implements CollectionStore {
     const tx = this.tx([Stores.SAVED_POSTS], "readonly");
     const req = tx.objectStore(Stores.SAVED_POSTS).get(statusId);
     await txDone(tx);
-    return (req.result as SavedPost | undefined) ?? null;
+    const post: unknown = req.result;
+    return isSavedPost(post) ? post : null;
   }
 
   async foldersHolding({ statusId }: FoldersHoldingParams): Promise<string[]> {
@@ -311,7 +322,7 @@ export class LocalCollectionStore implements CollectionStore {
       .index(Indexes.MEMBERSHIPS_BY_STATUS)
       .getAllKeys(statusId);
     await txDone(tx);
-    return req.result.map((key) => (key as [string, string])[0]);
+    return req.result.filter(isKeyPair).map((key) => key[0]);
   }
 
   async setNote({ statusId, note }: SetNoteParams): Promise<void> {
@@ -328,8 +339,8 @@ export class LocalCollectionStore implements CollectionStore {
     const store = tx.objectStore(Stores.SAVED_POSTS);
     const req = store.get(statusId);
     req.onsuccess = () => {
-      const post = req.result as SavedPost | undefined;
-      if (post) store.put(patch(post));
+      const post: unknown = req.result;
+      if (isSavedPost(post)) store.put(patch(post));
     };
     await txDone(tx);
   }
@@ -351,7 +362,8 @@ export class LocalCollectionStore implements CollectionStore {
       .index(Indexes.EVIDENCE_BY_STATUS)
       .getAll(statusId);
     await txDone(tx);
-    return req.result as BookmarkEvidence[];
+    const rows: unknown[] = req.result;
+    return rows.filter(isBookmarkEvidence);
   }
 
   async countFolder({ folderId }: CountFolderParams): Promise<number> {
@@ -374,7 +386,8 @@ export class LocalCollectionStore implements CollectionStore {
     let shared = 0;
     keysReq.onsuccess = () => {
       for (const key of keysReq.result) {
-        const statusId = (key as [string, string])[1];
+        if (!isKeyPair(key)) continue;
+        const statusId = key[1];
         const countReq = memberships.index(Indexes.MEMBERSHIPS_BY_STATUS).count(statusId);
         countReq.onsuccess = () => {
           if (countReq.result > 1) shared += 1;
@@ -432,13 +445,15 @@ export class LocalCollectionStore implements CollectionStore {
     cursorReq.onsuccess = () => {
       const indexCursor = cursorReq.result;
       if (!indexCursor) return;
-      const row = indexCursor.value as FolderMembership;
+      const row: unknown = indexCursor.value;
+      if (!isFolderMembership(row)) return;
       rows.push(row);
       const postReq = posts.get(row.statusId);
       postReq.onsuccess = () => {
         /* v8 ignore next -- a row always has its post: every path that deletes a
            post deletes its rows in the same transaction. Type-required guard. */
-        if (postReq.result) found.push(postReq.result as SavedPost);
+        const post: unknown = postReq.result;
+        if (isSavedPost(post)) found.push(post);
       };
       if (rows.length < limit) indexCursor.continue();
     };

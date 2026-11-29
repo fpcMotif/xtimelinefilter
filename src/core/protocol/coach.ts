@@ -1,12 +1,11 @@
 import { isCoachCommand, type CoachCommand, type CoachCommandResult } from "@/core/coach-domain";
+import { isRecord } from "@/core/is-record";
 
 export interface CoachRequest {
   type: "lasso:coach";
   command: CoachCommand;
 }
 export type CoachResponse = { ok: true; result: CoachCommandResult } | { ok: false; error: string };
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 export function isCoachRequest(msg: unknown): msg is CoachRequest {
   return (
@@ -39,7 +38,9 @@ function isResultFor(value: unknown, command: CoachCommand): value is CoachComma
         typeof value.show === "boolean" &&
         Object.keys(value).every((key) => key === "kind" || key === "show")
       );
-    default:
+    case "mark-onboarded":
+    case "record-assign":
+    case "replay-intro":
       return value.kind === "ok" && Object.keys(value).length === 1;
   }
 }

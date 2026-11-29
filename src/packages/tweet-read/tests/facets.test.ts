@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 
 import { FacetSelectors } from "@/content/selectors";
+import { instanceOf } from "@/core/narrow";
 
 import { facets } from "../index";
 
@@ -12,7 +13,7 @@ import { facets } from "../index";
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");
   wrap.innerHTML = `<article data-testid="tweet">${innerHTML}</article>`;
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 const text = (lang: string | null, body = "hello") =>
   `<div data-testid="tweetText"${lang ? ` lang="${lang}"` : ""}>${body}</div>`;
@@ -146,14 +147,13 @@ describe("facets", () => {
   });
 
   it("fails open on a malformed element (never throws)", () => {
-    const bad = {
-      querySelector() {
-        throw new Error("boom");
-      },
-      querySelectorAll() {
-        throw new Error("boom");
-      },
-    } as unknown as Element;
+    const bad = document.createElement("div");
+    bad.querySelector = () => {
+      throw new Error("boom");
+    };
+    bad.querySelectorAll = () => {
+      throw new Error("boom");
+    };
     let f!: ReturnType<typeof facets>;
     expect(() => {
       f = facets(bad);

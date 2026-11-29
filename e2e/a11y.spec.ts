@@ -16,6 +16,23 @@ const AXE_SOURCE = readFileSync(
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"];
 
+declare global {
+  interface Window {
+    axe: {
+      run: (
+        context: Document,
+        options: unknown,
+      ) => Promise<{
+        violations: Array<{
+          id: string;
+          impact: string | null;
+          nodes: Array<{ target: string[]; html: string; failureSummary: string }>;
+        }>;
+      }>;
+    };
+  }
+}
+
 type AxeViolation = {
   id: string;
   impact: string | null;
@@ -59,23 +76,7 @@ async function withExtensionPage(
 async function axeScan(page: Page): Promise<AxeViolation[]> {
   await page.evaluate(AXE_SOURCE);
   return page.evaluate(async (tags) => {
-    const axe = (
-      window as unknown as {
-        axe: {
-          run: (
-            context: Document,
-            options: unknown,
-          ) => Promise<{
-            violations: Array<{
-              id: string;
-              impact: string | null;
-              nodes: Array<{ target: string[]; html: string; failureSummary: string }>;
-            }>;
-          }>;
-        };
-      }
-    ).axe;
-    const results = await axe.run(document, {
+    const results = await window.axe.run(document, {
       runOnly: { type: "tag", values: tags },
       resultTypes: ["violations"],
     });

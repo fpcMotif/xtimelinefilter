@@ -1,3 +1,4 @@
+import { isRecord } from "@/core/is-record";
 import type { XList } from "@/packages/x-client/types";
 
 import type {
@@ -44,6 +45,38 @@ export interface CatalogGroup {
   owner: Owner;
   lists: CatalogList[];
   lastReconciledAt?: number;
+}
+
+function isMembershipHits(value: unknown): value is MembershipHit[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (hit: unknown) =>
+        isRecord(hit) &&
+        typeof hit.listId === "string" &&
+        typeof hit.ownerUserId === "string" &&
+        typeof hit.present === "boolean" &&
+        typeof hit.lastSeenAt === "number",
+    )
+  );
+}
+
+function isCatalogGroups(value: unknown): value is CatalogGroup[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (group: unknown) =>
+        isRecord(group) &&
+        isRecord(group.owner) &&
+        typeof group.owner.userId === "string" &&
+        typeof group.owner.screenName === "string" &&
+        Array.isArray(group.lists) &&
+        group.lists.every(
+          (list: unknown) =>
+            isRecord(list) && typeof list.listId === "string" && typeof list.name === "string",
+        ),
+    )
+  );
 }
 
 export type MirrorObserver = (
@@ -128,17 +161,19 @@ export class ConvexMembershipStore implements MembershipStore {
   private async readMemberships(identity: MembershipPerson["identity"]): Promise<MembershipHit[]> {
     // Cast is proven safe by ASSERT_LISTS_CONTAINING in convex-client.ts, which
     // checks the backend's generated return type against MembershipHit[].
-    return (await this.client.query(this.api.listsContaining, {
+    const hits = await this.client.query(this.api.listsContaining, {
       deviceKey: this.deviceKey,
       memberIdentity: identity,
-    })) as MembershipHit[];
+    });
+    if (!isMembershipHits(hits)) throw new TypeError("Mirror returned malformed memberships.");
+    return hits;
   }
 
   private async readCatalog(): Promise<OwnerCatalog[]> {
-    // Cast proven safe by ASSERT_CATALOG in convex-client.ts.
-    const groups = (await this.client.query(this.api.catalog, {
+    const groups = await this.client.query(this.api.catalog, {
       deviceKey: this.deviceKey,
-    })) as CatalogGroup[];
+    });
+    if (!isCatalogGroups(groups)) throw new TypeError("Mirror returned a malformed catalog.");
     return catalogGroups(groups);
   }
 

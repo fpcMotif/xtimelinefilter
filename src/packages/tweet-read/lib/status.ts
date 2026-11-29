@@ -23,8 +23,15 @@ export function pathnameOf(a: Element): string {
 
 /** Strict permalink parse — /<screenName>/status/<id>. Used by author(). */
 export function parsePermalink(a: Element): { screenName: string; tweetId: string } | null {
-  const m = pathnameOf(a).match(PERMALINK_RE);
-  return m ? { screenName: m[1] as string, tweetId: m[2] as string } : null;
+  return permalinkParts(pathnameOf(a).match(PERMALINK_RE));
+}
+
+function permalinkParts(
+  match: RegExpMatchArray | null,
+): { screenName: string; tweetId: string } | null {
+  const screenName = match?.[1];
+  const tweetId = match?.[2];
+  return screenName === undefined || tweetId === undefined ? null : { screenName, tweetId };
 }
 
 /**
@@ -37,8 +44,7 @@ export function parseHostedPermalink(a: Element): { screenName: string; tweetId:
   try {
     const url = new URL(a.getAttribute("href") ?? "", "https://x.com");
     if (!X_PERMALINK_HOST_RE.test(url.hostname)) return null;
-    const m = url.pathname.match(PERMALINK_RE);
-    return m ? { screenName: m[1] as string, tweetId: m[2] as string } : null;
+    return permalinkParts(url.pathname.match(PERMALINK_RE));
   } catch {
     return null;
   }
@@ -48,5 +54,5 @@ export function parseHostedPermalink(a: Element): { screenName: string; tweetId:
 export function statusId(article: Element): string | null {
   const href = article.querySelector('a[href*="/status/"]')?.getAttribute("href") ?? "";
   const m = /\/status\/(\d+)/.exec(href);
-  return m ? (m[1] as string) : null;
+  return m?.[1] ?? null;
 }

@@ -23,7 +23,8 @@ async function kindOf(res: Response, profile = REST_PROFILE): Promise<XApiError>
   try {
     await ensureOk(res, profile);
   } catch (e) {
-    return e as XApiError;
+    if (e instanceof XApiError) return e;
+    throw e;
   }
   throw new Error("expected ensureOk to throw");
 }

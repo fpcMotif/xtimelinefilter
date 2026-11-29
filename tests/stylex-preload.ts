@@ -8,12 +8,22 @@ const unpluginCoreWithoutCssEmit = resolve(
   dirname(Bun.resolveSync("@stylexjs/unplugin/bun", root)),
   "core.mjs",
 );
-const { unpluginFactory } = (await import(unpluginCoreWithoutCssEmit)) as {
-  unpluginFactory: (
-    options: Record<string, unknown>,
-    meta: { framework: string },
-  ) => { transform(code: string, id: string): Promise<{ code: string } | null | undefined> };
-};
+type UnpluginFactory = (
+  options: Record<string, unknown>,
+  meta: { framework: string },
+) => { transform(code: string, id: string): Promise<{ code: string } | null | undefined> };
+
+function isUnpluginFactory(value: unknown): value is UnpluginFactory {
+  return typeof value === "function";
+}
+
+const loadedCore: unknown = await import(unpluginCoreWithoutCssEmit);
+const loadedFactory: unknown =
+  typeof loadedCore === "object" && loadedCore !== null
+    ? Reflect.get(loadedCore, "unpluginFactory")
+    : undefined;
+if (!isUnpluginFactory(loadedFactory)) throw new TypeError("stylex unplugin core has no factory");
+const unpluginFactory = loadedFactory;
 
 const stylex = unpluginFactory(
   {
@@ -29,7 +39,12 @@ const stylex = unpluginFactory(
 const projectSourceFile = new RegExp(
   `^${root.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(src|tests|scripts)/.*\\.[cm]?[jt]sx?$`,
 );
-const loaders = { ".js": "js", ".jsx": "jsx", ".ts": "ts", ".tsx": "tsx" } as const;
+const loaders = new Map<string, "js" | "jsx" | "ts" | "tsx">([
+  [".js", "js"],
+  [".jsx", "jsx"],
+  [".ts", "ts"],
+  [".tsx", "tsx"],
+]);
 
 plugin({
   name: "stylex-test",
@@ -39,7 +54,7 @@ plugin({
       const result = code.includes("@stylexjs/stylex") ? await stylex.transform(code, path) : null;
       return {
         contents: result?.code ?? code,
-        loader: loaders[extname(path) as keyof typeof loaders] ?? "js",
+        loader: loaders.get(extname(path)) ?? "js",
       };
     });
   },

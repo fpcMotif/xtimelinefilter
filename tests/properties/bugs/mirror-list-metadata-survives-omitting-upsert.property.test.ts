@@ -8,9 +8,7 @@ import schema from "../../../convex/schema";
 
 const DEVICE_KEY = "property-device-key";
 const owner = { userId: "100", screenName: "operator" };
-const modules = (
-  import.meta as unknown as { glob(pattern: string): Record<string, () => Promise<unknown>> }
-).glob("../../../convex/**/*.*s");
+const modules = import.meta.glob("../../../convex/**/*.*s");
 
 interface Metadata {
   isPrivate?: boolean;

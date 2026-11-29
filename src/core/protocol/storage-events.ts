@@ -1,3 +1,5 @@
+import { isRecord } from "@/core/is-record";
+
 export interface StorageChangedMessage {
   type: "lasso:storage-changed";
   area: "local" | "sync";
@@ -7,16 +9,15 @@ export interface StorageChangedMessage {
 }
 
 export function isStorageChangedMessage(msg: unknown): msg is StorageChangedMessage {
-  if (typeof msg !== "object" || msg === null || !("type" in msg)) return false;
-  const value = msg as Record<string, unknown>;
+  if (!isRecord(msg)) return false;
   return (
-    value.type === "lasso:storage-changed" &&
-    (value.area === "local" || value.area === "sync") &&
-    typeof value.key === "string" &&
-    ((value.area === "local" &&
-      (value.key === "lasso:settings" || value.key === "lasso:mirror-status")) ||
-      (value.area === "sync" && value.key === "lasso:filter")) &&
-    "oldValue" in value &&
-    "newValue" in value
+    msg.type === "lasso:storage-changed" &&
+    (msg.area === "local" || msg.area === "sync") &&
+    typeof msg.key === "string" &&
+    ((msg.area === "local" &&
+      (msg.key === "lasso:settings" || msg.key === "lasso:mirror-status")) ||
+      (msg.area === "sync" && msg.key === "lasso:filter")) &&
+    "oldValue" in msg &&
+    "newValue" in msg
   );
 }

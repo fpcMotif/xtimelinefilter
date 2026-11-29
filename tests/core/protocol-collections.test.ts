@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
+
 import type { CacheObservation } from "@/core/cache-observation";
 import {
   COLLECTIONS_OPERATIONS,
@@ -107,10 +109,14 @@ const VALID: Record<CollectionsOperation, CollectionsRequest> = {
   "replica-status": { type: TYPE, operation: "replica-status" },
 };
 
+const plain = (value: object): Record<string, unknown> => ({ ...value });
+
 const rest = (n: number, fill = "x"): string => fill.repeat(n);
 
+const originalChrome = globalThis.chrome;
+
 afterEach(() => {
-  globalThis.chrome = { storage: globalThis.chrome?.storage } as unknown as typeof chrome;
+  installGlobal("chrome", originalChrome);
 });
 
 describe("collections request guard", () => {
@@ -131,7 +137,7 @@ describe("collections request guard", () => {
 
   it("rejects an extra key and a missing key on every operation", () => {
     for (const operation of COLLECTIONS_OPERATIONS) {
-      const valid = VALID[operation] as Record<string, unknown>;
+      const valid = plain(VALID[operation]);
       expect(isCollectionsRequest({ ...valid, extra: 1 }), `${operation} +extra`).toBe(false);
       for (const key of Object.keys(valid)) {
         const { [key]: _dropped, ...missing } = valid;
@@ -142,7 +148,7 @@ describe("collections request guard", () => {
 
   it("fences exactly the writes with an observation token", () => {
     for (const operation of COLLECTIONS_OPERATIONS) {
-      const valid = VALID[operation] as Record<string, unknown>;
+      const valid = plain(VALID[operation]);
       const isWrite = COLLECTIONS_WRITES.includes(operation);
       expect(Object.hasOwn(valid, "token"), `${operation} token presence`).toBe(isWrite);
       if (isWrite) {
@@ -179,7 +185,7 @@ describe("collections request guard", () => {
   });
 
   it("validates the capture it will store, including its nested shapes", () => {
-    const save = VALID["save-post"] as Record<string, unknown>;
+    const save = plain(VALID["save-post"]);
     // A capture with no durable id is VALID on the wire — the worker answers
     // "unsavable" rather than the surface having to pre-judge it.
     expect(
@@ -472,20 +478,16 @@ describe("account freedom on the wire", () => {
 
 /** Points chrome.runtime.sendMessage at one canned worker answer. */
 const send = (response: unknown): void => {
-  globalThis.chrome = {
-    runtime: { sendMessage: vi.fn().mockResolvedValue(response) },
-  } as unknown as typeof chrome;
+  installGlobal("chrome", { runtime: { sendMessage: vi.fn().mockResolvedValue(response) } });
 };
 
 describe("collections response validation", () => {
   it("refuses to submit a request that does not validate", async () => {
     send({ ok: true });
-    await expect(
-      requestCollections({
-        type: TYPE,
-        operation: "create-folder",
-      } as unknown as CollectionsRequest),
-    ).rejects.toThrow("Invalid collections request");
+    const invalid: unknown = Reflect.apply(requestCollections, undefined, [
+      { type: TYPE, operation: "create-folder" },
+    ]);
+    await expect(invalid).rejects.toThrow("Invalid collections request");
   });
 
   it("surfaces an ok:false error string", async () => {

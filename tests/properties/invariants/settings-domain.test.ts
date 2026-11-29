@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 
 import * as fc from "fast-check";
 
+import { isRecord } from "@/core/is-record";
 import { decodeSettingsPatch, encodeSettingsPatch } from "@/core/protocol";
+import type { SettingsWirePatch } from "@/core/protocol/settings";
 import {
   encodeSettings,
   normalizeSettings,
@@ -10,6 +12,16 @@ import {
   transitionSettings,
   type SettingsPatch,
 } from "@/core/settings-domain";
+
+function isWirePatch(value: unknown): value is SettingsWirePatch {
+  return isRecord(value);
+}
+
+function overTheWire(patch: SettingsPatch): SettingsPatch {
+  const parsed: unknown = JSON.parse(JSON.stringify(encodeSettingsPatch(patch)));
+  if (!isWirePatch(parsed)) throw new TypeError("wire patch is not an object");
+  return decodeSettingsPatch(parsed);
+}
 
 const maybe = <T>(arb: fc.Arbitrary<T>): fc.Arbitrary<T | undefined | null | number> =>
   fc.oneof(arb, fc.constant(undefined), fc.constant(null), fc.constant(7));
@@ -66,7 +78,7 @@ const patchArb: fc.Arbitrary<SettingsPatch> = fc.record(
     paletteHotkey: fc.option(fc.constantFrom("mod+j"), { nil: undefined }),
   },
   { requiredKeys: [] },
-) as fc.Arbitrary<SettingsPatch>;
+);
 
 const minter = (): (() => string) => {
   let n = 0;
@@ -109,7 +121,8 @@ describe("settings-domain invariants", () => {
   test("a patch can never choose the Mirror config id", () => {
     fc.assert(
       fc.property(rawSettingsArb, patchArb, (raw, patch) => {
-        const forged = { ...patch, mirrorConfigId: "forged" } as SettingsPatch;
+        const forgedId = { mirrorConfigId: "forged" };
+        const forged: SettingsPatch = { ...patch, ...forgedId };
         expect(transitionSettings(raw, minter(), forged).settings.mirrorConfigId).not.toBe(
           "forged",
         );
@@ -131,7 +144,7 @@ describe("settings-domain invariants", () => {
   test("a patch sent over the JSON wire has the same effect as the local patch", () => {
     fc.assert(
       fc.property(rawSettingsArb, patchArb, (raw, patch) => {
-        const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
+        const wire = overTheWire(patch);
         const local = transitionSettings(raw, () => "m", patch).settings;
         expect(sameSettings(transitionSettings(raw, () => "m", wire).settings, local)).toBe(true);
       }),
@@ -141,8 +154,8 @@ describe("settings-domain invariants", () => {
 
   test("undefined leaves a required field unchanged on both paths", () => {
     const raw = { backend: "dom", surfaces: { pill: false, palette: true } };
-    const patch = { backend: undefined, surfaces: { pill: undefined } } as SettingsPatch;
-    const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
+    const patch: SettingsPatch = { backend: undefined, surfaces: { pill: undefined } };
+    const wire = overTheWire(patch);
     for (const sent of [patch, wire]) {
       const { settings } = transitionSettings(raw, () => "m", sent);
       expect(settings.backend).toBe("dom");
@@ -152,8 +165,8 @@ describe("settings-domain invariants", () => {
 
   test("undefined clears a clearable field on both paths", () => {
     const raw = { defaultFolderId: "fld_a" };
-    const patch = { defaultFolderId: undefined } as SettingsPatch;
-    const wire = decodeSettingsPatch(JSON.parse(JSON.stringify(encodeSettingsPatch(patch))));
+    const patch: SettingsPatch = { defaultFolderId: undefined };
+    const wire = overTheWire(patch);
     for (const sent of [patch, wire]) {
       expect(transitionSettings(raw, () => "m", sent).settings.defaultFolderId).toBeUndefined();
     }

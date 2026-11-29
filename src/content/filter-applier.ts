@@ -24,6 +24,8 @@ interface CellIdentityState {
   shownFor?: ArticleIdentity;
 }
 
+const isElementNode = (node: Node): node is Element => node.nodeType === 1;
+
 const identityOf = (article: Element): ArticleIdentity => tweetRead.identity(article) ?? article;
 
 export interface FilterApplier {
@@ -169,8 +171,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   // The compact-mode flag is a page-level CSS hook (filter-feature.ts hides the
   // stub when present), so it lives on an ancestor of every cell: documentElement
   // in prod (root === document) or the scan root itself in tests.
-  const compactFlagHost: Element | null =
-    "documentElement" in root ? (root as Document).documentElement : (root as Element);
+  const compactFlagHost: Element | null = "documentElement" in root ? root.documentElement : root;
 
   // React to filter changes: chip cycle, language toggle, master enable, the
   // compact-mode toggle, and the transient "show all" reveal (read each signal so
@@ -195,8 +196,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   //      button node (a `childList` add); watching both is a superset that is correct
   //      either way (design §B2). This is X's own action, never a Filter command —
   //      it stays OUT of the conductor/undo (design §B3).
-  const observeTarget: Element | null =
-    "documentElement" in root ? (root as Document).body : (root as Element);
+  const observeTarget: Element | null = "documentElement" in root ? root.body : root;
   const hydrationObserver = new MutationObserver((mutations) => {
     const state = store.state.peek();
     if (!inScope() || !state.enabled || store.revealed.peek() || activeCriteriaCount(state) === 0)
@@ -204,7 +204,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
     const touched = new Set<Element>();
     for (const m of mutations) {
       if (m.type === "attributes") {
-        const article = (m.target as Element).closest(Selectors.TWEET);
+        const article = isElementNode(m.target) ? m.target.closest(Selectors.TWEET) : null;
         if (article) touched.add(article);
         continue;
       }

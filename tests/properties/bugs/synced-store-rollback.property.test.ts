@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import * as fc from "fast-check";
 
+import { isRecord } from "@/core/is-record";
 import type { StorageLike } from "@/core/storage-areas";
 import { syncedStore } from "@/core/synced-store";
 
@@ -74,7 +75,8 @@ function preFixStore(area: StorageLike): StoreFace {
   let cache = DEFAULTS;
   return {
     async hydrate() {
-      cache = { ...DEFAULTS, ...((await area.get(KEY))[KEY] as Partial<Shape>) };
+      const stored = (await area.get(KEY))[KEY];
+      cache = { ...DEFAULTS, ...(isRecord(stored) ? stored : {}) };
     },
     current: () => cache,
     async write(next) {

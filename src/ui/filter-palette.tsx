@@ -211,6 +211,8 @@ export function FilterPalette({
     }
   }
 
+  const activeItem = matches[active];
+
   return (
     <div
       role="presentation"
@@ -238,11 +240,11 @@ export function FilterPalette({
           aria-autocomplete="list"
           aria-controls={LISTBOX_ID}
           aria-expanded={true}
-          aria-activedescendant={matches[active] ? optionId(matches[active]!) : undefined}
+          aria-activedescendant={activeItem ? optionId(activeItem) : undefined}
           placeholder="Filter timeline… (e.g. only video, reading, show all)"
           value={query}
           onInput={(e) => {
-            setQuery((e.currentTarget as HTMLInputElement).value);
+            setQuery(e.currentTarget.value);
             setActive(0);
           }}
           onKeyDown={onKeyDown}

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { present } from "@/core/narrow";
 import type { StorageLike } from "@/core/storage-areas";
 import { clearLassoData } from "@/core/storage-clear";
 import { LOCAL_STORAGE_KEYS, STORAGE_KEYS, SYNC_STORAGE_KEYS } from "@/core/storage-keys";
@@ -30,7 +31,9 @@ describe("STORAGE_KEYS", () => {
     const local: StorageLike = { get: vi.fn(), set: vi.fn(), remove: vi.fn(async () => {}) };
     const sync: StorageLike = { get: vi.fn(), set: vi.fn(), remove: vi.fn(async () => {}) };
     await clearLassoData(local, sync);
-    expect(vi.mocked(local.remove!).mock.calls[0]?.[0]).toContain("lasso:destination-secrets");
+    expect(vi.mocked(present(local.remove)).mock.calls[0]?.[0]).toContain(
+      "lasso:destination-secrets",
+    );
   });
 });
 

@@ -16,6 +16,7 @@ import {
 } from "@/core/filter-domain";
 import { buildPaletteItems } from "@/core/filter-projection";
 import type { FilterMode, FilterState } from "@/core/filter-types";
+import { present } from "@/core/narrow";
 import { decide } from "@/core/timeline-filter";
 
 import {
@@ -136,7 +137,7 @@ describe("filter-domain invariants", () => {
         const bound = applyFilterCommand(state, {
           type: "bind-scope",
           key: "home",
-          presetId: state.presets[0]!.id,
+          presetId: present(state.presets[0]).id,
         });
         expect(applyFilterCommand(bound, { type: "unbind-scope", key: "home" })).toEqual(state);
       }),

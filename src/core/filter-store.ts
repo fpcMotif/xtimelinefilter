@@ -18,6 +18,7 @@ import type {
   LinkRule,
 } from "@/core/filter-types";
 import { requestFilterCommand, requestFilterRead } from "@/core/protocol";
+import { sameValue } from "@/core/same-value";
 import { syncArea, type StorageLike } from "@/core/storage-areas";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 import { watchStorageKey } from "@/core/storage-sync";
@@ -31,18 +32,6 @@ const KEY = STORAGE_KEYS.filter;
 /** How long a tab waits for its last reply's storage echo before it reads authority. */
 export const FILTER_ECHO_GRACE_MS = 1_000;
 
-const sameValue = (a: unknown, b: unknown): boolean => {
-  if (a === b) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const left = a as Record<string, unknown>;
-  const right = b as Record<string, unknown>;
-  const keys = Object.keys(left);
-  return (
-    keys.length === Object.keys(right).length &&
-    keys.every((key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]))
-  );
-};
 const sameFilterState = (a: FilterState, b: FilterState): boolean => sameValue(a, b);
 
 export interface FilterStore {
@@ -168,7 +157,6 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     void enqueue(() => requestFilterRead(defaults.myLanguages)).then(
       (authority) => {
         if (disposed || pendingWorkerCommands > 0 || awaitedEcho !== null) return;
-        confirmed = authority;
         if (state.value === shown) adopt(authority);
       },
       () => undefined,
@@ -205,16 +193,18 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     adopt(next);
   };
 
-  const stopExternalChanges = workerBacked
-    ? watchStorageKey("sync", KEY, ({ newValue }) => adoptWorkerEvent(normalize(newValue)))
-    : raw!.onExternalChange((next) => adopt(normalize(next)));
+  const stopExternalChanges =
+    raw === undefined
+      ? watchStorageKey("sync", KEY, ({ newValue }) => adoptWorkerEvent(normalize(newValue)))
+      : raw.onExternalChange((next) => adopt(normalize(next)));
 
   function persistRaw(snapshot: FilterState): void {
-    void raw!.write(snapshot).then(
+    if (raw === undefined) return;
+    void raw.write(snapshot).then(
       () => {
-        if (raw!.current() === snapshot && state.value !== snapshot)
-          state.value = normalize(raw!.current());
-        confirmed = normalize(raw!.current());
+        if (raw.current() === snapshot && state.value !== snapshot)
+          state.value = normalize(raw.current());
+        confirmed = normalize(raw.current());
       },
       () => {
         if (state.value === snapshot) state.value = confirmed;
@@ -226,14 +216,13 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     pendingWorkerCommands += 1;
     awaitEcho(null);
     void enqueue(() => requestFilterCommand(command, defaults.myLanguages)).then(
-      (authority) => {
+      ({ state: authority, written }) => {
         pendingWorkerCommands -= 1;
-        if (consumeEchoOf(authority)) {
+        if (!written || consumeEchoOf(authority)) {
           unechoedReply = null;
         } else {
           // Without its echo, every event seen so far is older than this reply.
-          // An unchanged value writes nothing, so it sends no echo.
-          unechoedReply = sameFilterState(confirmed, authority) ? null : authority;
+          unechoedReply = authority;
           eventsWhilePending = [];
         }
         confirmed = eventsWhilePending.at(-1) ?? authority;
@@ -315,19 +304,21 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
       dispatch(command);
     },
     async load() {
-      if (workerBacked) {
+      if (raw === undefined) {
         const startedAt = state.value;
         try {
           const authority = await requestFilterRead(defaults.myLanguages);
-          confirmed = authority;
-          if (state.value === startedAt) state.value = authority;
+          if (state.value === startedAt) {
+            confirmed = authority;
+            state.value = authority;
+          }
         } catch {
           // Defaults remain visible if the service worker is unavailable.
         }
         return;
       }
-      await raw!.hydrate().catch(() => {});
-      const next = normalize(raw!.current());
+      await raw.hydrate().catch(() => {});
+      const next = normalize(raw.current());
       confirmed = next;
       state.value = next;
     },

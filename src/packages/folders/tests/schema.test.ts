@@ -2,6 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
+import { present } from "@/core/narrow";
+
 import { createCollectionStore, FOLDERS_DB_NAME, FOLDERS_DB_VERSION } from "../index";
 
 /**
@@ -17,7 +19,7 @@ async function openCreatedDatabase(): Promise<IDBDatabase> {
   await createCollectionStore({ indexedDB, keyRange: IDBKeyRange });
   return new Promise<IDBDatabase>((resolve) => {
     const req = indexedDB.open(FOLDERS_DB_NAME, FOLDERS_DB_VERSION);
-    req.onsuccess = () => resolve(req.result as unknown as IDBDatabase);
+    req.onsuccess = () => resolve(req.result);
   });
 }
 
@@ -110,7 +112,7 @@ describe("the local database's declared schema", () => {
     const tx = db.transaction(EXPECTED_STORES, "readonly");
     for (const name of EXPECTED_STORES) {
       const store = tx.objectStore(name);
-      const expected = EXPECTED[name] as (typeof EXPECTED)[string];
+      const expected = present(EXPECTED[name]);
       expect(store.keyPath, `${name}.keyPath`).toEqual(expected.keyPath);
 
       expect([...store.indexNames].toSorted(), `${name}.indexNames`).toEqual(

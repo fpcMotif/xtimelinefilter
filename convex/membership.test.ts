@@ -716,17 +716,22 @@ describe("reconcileAuthor", () => {
 
     const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
     expect(catalog[0]?.lists.map((item) => item.listId).toSorted()).toEqual(["L1", "L2"]);
-    await expect(
-      t.query(api.membership.listsContaining, {
-        deviceKey: DEVICE_KEY,
-        memberIdentity: "user:alice",
-      }),
-    ).resolves.toEqual(
-      expect.arrayContaining([
-        { listId: "L1", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-        { listId: "L2", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-      ]),
-    );
+    const containing = await t.query(api.membership.listsContaining, {
+      deviceKey: DEVICE_KEY,
+      memberIdentity: "user:alice",
+    });
+    expect(containing).toContainEqual({
+      listId: "L1",
+      ownerUserId: owner.userId,
+      present: true,
+      lastSeenAt: T0,
+    });
+    expect(containing).toContainEqual({
+      listId: "L2",
+      ownerUserId: owner.userId,
+      present: true,
+      lastSeenAt: T0,
+    });
   });
 });
 
@@ -1998,9 +2003,8 @@ describe("Mirror capacity", () => {
       ],
     });
 
-    await expect(t.query(api.membership.catalog, { deviceKey: DEVICE_KEY })).resolves.toEqual(
-      expect.arrayContaining([expect.objectContaining({ owner: otherOwner })]),
-    );
+    const catalog = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
+    expect(catalog.map(({ owner }) => owner)).toContainEqual(otherOwner);
   });
 });
 

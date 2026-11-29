@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "bun:test";
+
+import { currentChrome, installGlobal } from "@tests/helpers/fakes";
+import type * as PreactModule from "preact";
+
+import { present } from "@/core/narrow";
+import type * as SelectionStoreModule from "@/core/selection-store";
 
 // main.tsx is the content boot path: it runs main() at import, wiring ~30
 // collaborators together. We mock every collaborator, capture the closures they
@@ -10,8 +16,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 // wires the right deps into them.
 
 type AnyFn = (...args: unknown[]) => unknown;
+type ControllerDeps = {
+  backend: unknown;
+  app: { welcomeOpen: { value: boolean }; pickerOpen: { value: boolean } };
+  quick: { mute: AnyFn; unmute: AnyFn; block: AnyFn; notInterested: AnyFn };
+  openUrl: AnyFn;
+  currentOwner: AnyFn;
+  target: { author: AnyFn; tweet: AnyFn };
+  anchorFor: (el: Element) => unknown;
+  filterInScope: () => boolean;
+  onMirrorResult: (result: unknown) => void;
+  mirrorConfigurationId: () => string | null;
+  membershipStore: {
+    recordAssign: (owner: unknown, list: unknown, changes: unknown[]) => Promise<void>;
+  };
+};
 type Caps = {
-  controllerDeps?: Record<string, AnyFn | Record<string, AnyFn> | unknown>;
+  controllerDeps?: ControllerDeps;
   xPageOptions?: {
     initialBackend: unknown;
     settings: unknown;
@@ -44,8 +65,8 @@ type Caps = {
   };
   highContrastListener?: (settings: { highContrast: boolean }) => void;
   settingsListeners?: AnyFn[];
-  membershipArgs?: [unknown, unknown];
-  onMessage?: (msg: unknown, sender: unknown, send: AnyFn) => void;
+  membershipArgs?: [unknown, () => Promise<unknown>];
+  onMessage?: (msg: unknown, sender: unknown, send: AnyFn) => unknown;
   shadowHost?: HTMLElement;
   selection?: {
     add: (author: { screenName: string }) => void;
@@ -65,15 +86,17 @@ type Caps = {
 
 const H = vi.hoisted(() => {
   const fn = vi.fn;
+  const settings: Record<string, unknown> = {};
+  const cap: Caps = {};
   return {
     config: {
-      settings: {} as Record<string, unknown>,
+      settings,
       onboarded: false,
       stubbed: false,
       computedPosition: "static",
       shadowError: false,
     },
-    cap: {} as Caps,
+    cap,
     fake: {
       controller: {
         command: vi.fn(),
@@ -94,15 +117,15 @@ const H = vi.hoisted(() => {
         unmount: vi.fn(),
       },
       filterStore: { dispose: vi.fn() },
-      installFilter: vi.fn(),
+      installFilter: vi.fn<() => Promise<unknown>>(),
       coach: {
-        isOnboarded: vi.fn(),
+        isOnboarded: vi.fn<() => Promise<boolean>>(),
         tryShowTip: vi.fn(async () => false),
         hintsActive: vi.fn(async () => false),
       },
       settings: {
-        get: vi.fn(),
-        subscribe: vi.fn((cb) => {
+        get: vi.fn<() => Promise<unknown>>(),
+        subscribe: vi.fn((cb: AnyFn) => {
           (H.cap.settingsListeners ??= []).push(cb);
           return () => H.fake.highContrastUnsubscribe();
         }),
@@ -124,19 +147,19 @@ const H = vi.hoisted(() => {
       },
       health: { record: vi.fn() },
       uiHost: {
-        host: null as unknown as HTMLElement,
-        render: vi.fn(),
+        host: document.createElement("div"),
+        render: vi.fn<(vnode: unknown, parent: unknown) => void>(),
         destroy: vi.fn(),
-        root: null as unknown as HTMLElement,
+        root: document.createElement("div"),
       },
       scanner: { start: vi.fn(), stop: vi.fn() },
       hover: {
-        targetTweet: vi.fn(() => null as Element | null),
+        targetTweet: vi.fn((): Element | null => null),
         release: vi.fn(),
         dispose: vi.fn(),
       },
       overlays: {
-        attach: vi.fn(),
+        attach: vi.fn<(article: Element, mount: () => (() => void) | null) => void>(),
         releaseFor: vi.fn(),
         disposeAll: vi.fn(),
       },
@@ -145,15 +168,15 @@ const H = vi.hoisted(() => {
         read: vi.fn(),
       },
       selectTapDispose: vi.fn(),
-      keyboardDispose: vi.fn(),
+      keyboardDispose: vi.fn<() => void>(),
       routeDispose: vi.fn(),
-      highContrastUnsubscribe: vi.fn(),
+      highContrastUnsubscribe: vi.fn<() => void>(),
     },
     spy: {
-      render: vi.fn(),
+      render: vi.fn<(vnode: unknown, parent: unknown) => void>(),
       getCurrentAccount: vi.fn(() => ({ userId: "1", screenName: "op" })),
-      getFocusedTweet: vi.fn(() => null as Element | null),
-      extractAuthor: vi.fn((_article: Element) => ({ screenName: "a" }) as unknown),
+      getFocusedTweet: vi.fn((): Element | null => null),
+      extractAuthor: vi.fn((_article: Element): unknown => ({ screenName: "a" })),
       isInScope: vi.fn(() => true),
       resolveScope: vi.fn(() => ({ kind: "home" }) as const),
       buildConvex: vi.fn(),
@@ -162,7 +185,7 @@ const H = vi.hoisted(() => {
 });
 
 vi.mock("preact", async () => ({
-  ...(await vi.importActual<typeof import("preact")>("preact")),
+  ...(await vi.importActual<typeof PreactModule>("preact")),
   render: H.spy.render,
 }));
 vi.mock("@/content/controller", () => ({
@@ -255,7 +278,7 @@ vi.mock("@/packages/membership-store/convex-client", () => ({
   buildConvexMembershipStore: H.spy.buildConvex,
 }));
 vi.mock("@/packages/membership-store/factory", () => ({
-  createMembershipStore: (cfg: unknown, builder: unknown) => {
+  createMembershipStore: (cfg: unknown, builder: () => Promise<unknown>) => {
     H.cap.membershipArgs = [cfg, builder];
     return H.fake.membership;
   },
@@ -281,8 +304,7 @@ vi.mock("@/packages/x-client/x-page-client", () => ({
   },
 }));
 vi.mock("@/core/selection-store", async () => {
-  const actual =
-    await vi.importActual<typeof import("@/core/selection-store")>("@/core/selection-store");
+  const actual = await vi.importActual<typeof SelectionStoreModule>("@/core/selection-store");
   return {
     ...actual,
     createSelectionStore: () => {
@@ -301,29 +323,74 @@ vi.mock("@/ui/mount", () => ({
   },
 }));
 
-let sendMessage: ReturnType<typeof vi.fn>;
-let addMessageListener: ReturnType<typeof vi.fn>;
-let openSpy: ReturnType<typeof vi.spyOn>;
-let computedStyleSpy: ReturnType<typeof vi.spyOn>;
-let windowAddEventListenerSpy: ReturnType<typeof vi.spyOn>;
-let documentAddEventListenerSpy: ReturnType<typeof vi.spyOn>;
+type Restorable = { mockRestore(): void };
+
+let sendMessage: Mock<(message: unknown) => { catch: (cb: AnyFn) => unknown }>;
+let addMessageListener: Mock<(cb: Caps["onMessage"]) => void>;
+let openSpy: Restorable;
+let computedStyleSpy: Restorable;
+let windowAddEventListenerSpy: Restorable;
+let documentAddEventListenerSpy: Restorable;
 let previousChrome: unknown;
-let pageShowListener: ((event: PageTransitionEvent) => void) | undefined;
-let prerenderingChangeListener: (() => void) | undefined;
+let pageShowListener: EventListenerOrEventListenerObject | undefined;
+let prerenderingChangeListener: EventListenerOrEventListenerObject | undefined;
+
+const anyFunction: unknown = expect.any(Function);
+const anyObject: unknown = expect.any(Object);
+const anyNumber: unknown = expect.any(Number);
+
+function dispatchTo(listener: EventListenerOrEventListenerObject | undefined, event: Event): void {
+  const target = present(listener);
+  if (typeof target === "function") target(event);
+  else target.handleEvent(event);
+}
+
+function vnodeProp(vnode: unknown, key: string): unknown {
+  if (typeof vnode !== "object" || vnode === null) throw new Error("vnode expected");
+  const props: unknown = Reflect.get(vnode, "props");
+  if (typeof props !== "object" || props === null) throw new Error("vnode props expected");
+  const value: unknown = Reflect.get(props, key);
+  return value;
+}
+
+function isAnyFn(value: unknown): value is AnyFn {
+  return typeof value === "function";
+}
+
+function isValueBox(value: unknown): value is { value: unknown } {
+  return typeof value === "object" && value !== null && "value" in value;
+}
+
+function vnodeFn(vnode: unknown, key: string): AnyFn {
+  const value = vnodeProp(vnode, key);
+  if (!isAnyFn(value)) throw new Error(`${key} callback expected`);
+  return value;
+}
+
+function vnodeBox(vnode: unknown, key: string): { value: unknown } {
+  const value = vnodeProp(vnode, key);
+  if (!isValueBox(value)) throw new Error(`${key} signal expected`);
+  return value;
+}
+
+function pageShow(persisted: boolean): Event {
+  return Object.assign(new Event("pageshow"), { persisted });
+}
 
 function setChrome(opts: { sendThrows?: boolean; addThrows?: boolean } = {}) {
-  sendMessage = vi.fn(() => {
+  sendMessage = vi.fn((_message: unknown) => {
     if (opts.sendThrows) throw new Error("sw gone");
-    return { catch: (cb: AnyFn) => cb() }; // invoke the swallow-error arrow
+    return { catch: (cb: AnyFn) => cb() };
   });
   addMessageListener = vi.fn((cb: Caps["onMessage"]) => {
     if (opts.addThrows) throw new Error("no runtime");
     H.cap.onMessage = cb;
   });
-  globalThis.chrome = {
-    ...(previousChrome as typeof chrome),
+  const base = typeof previousChrome === "object" && previousChrome !== null ? previousChrome : {};
+  installGlobal("chrome", {
+    ...base,
     runtime: { sendMessage, onMessage: { addListener: addMessageListener } },
-  } as unknown as typeof chrome;
+  });
 }
 
 function publishSettings(next: Record<string, unknown>): void {
@@ -336,7 +403,7 @@ async function importMain() {
 }
 
 beforeEach(() => {
-  previousChrome = globalThis.chrome;
+  previousChrome = currentChrome();
   H.cap = {};
   H.config.settings = {
     backend: "rest",
@@ -379,49 +446,59 @@ beforeEach(() => {
   H.fake.uiHost.destroy.mockClear();
   H.spy.render.mockClear();
   H.spy.getFocusedTweet.mockReturnValue(null);
-  (window as unknown as { fetch: unknown }).fetch = vi.fn();
+  Reflect.set(window, "fetch", vi.fn());
   openSpy = vi.spyOn(window, "open").mockReturnValue(null);
-  computedStyleSpy = vi
-    .spyOn(window, "getComputedStyle")
-    .mockImplementation(() => ({ position: H.config.computedPosition }) as CSSStyleDeclaration);
+  computedStyleSpy = vi.spyOn(window, "getComputedStyle").mockImplementation(() => {
+    const style = document.createElement("div").style;
+    style.position = H.config.computedPosition;
+    return style;
+  });
   document.body.innerHTML = "";
   window.location.hash = "";
   pageShowListener = undefined;
   prerenderingChangeListener = undefined;
   const nativeWindowAddEventListener = window.addEventListener.bind(window);
-  windowAddEventListenerSpy = vi.spyOn(window, "addEventListener").mockImplementation(((
-    type: string,
-    listener: EventListenerOrEventListenerObject,
-    options?: boolean | AddEventListenerOptions,
-  ) => {
-    if (type === "pageshow") {
-      pageShowListener = listener as (event: PageTransitionEvent) => void;
-      return;
-    }
-    nativeWindowAddEventListener(type, listener, options);
-  }) as typeof window.addEventListener);
+  windowAddEventListenerSpy = vi
+    .spyOn(window, "addEventListener")
+    .mockImplementation(
+      (
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) => {
+        if (type === "pageshow") {
+          pageShowListener = listener;
+          return;
+        }
+        nativeWindowAddEventListener(type, listener, options);
+      },
+    );
   const nativeDocumentAddEventListener = document.addEventListener.bind(document);
-  documentAddEventListenerSpy = vi.spyOn(document, "addEventListener").mockImplementation(((
-    type: string,
-    listener: EventListenerOrEventListenerObject,
-    options?: boolean | AddEventListenerOptions,
-  ) => {
-    if (type === "prerenderingchange") {
-      prerenderingChangeListener = listener as () => void;
-      return;
-    }
-    nativeDocumentAddEventListener(type, listener, options);
-  }) as typeof document.addEventListener);
+  documentAddEventListenerSpy = vi
+    .spyOn(document, "addEventListener")
+    .mockImplementation(
+      (
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ) => {
+        if (type === "prerenderingchange") {
+          prerenderingChangeListener = listener;
+          return;
+        }
+        nativeDocumentAddEventListener(type, listener, options);
+      },
+    );
   setChrome();
 });
 
 afterEach(() => {
-  globalThis.chrome = previousChrome as typeof chrome;
+  installGlobal("chrome", previousChrome);
   openSpy.mockRestore();
   computedStyleSpy.mockRestore();
   windowAddEventListenerSpy.mockRestore();
   documentAddEventListenerSpy.mockRestore();
-  delete (document as Document & { prerendering?: boolean }).prerendering;
+  Reflect.deleteProperty(document, "prerendering");
   vi.restoreAllMocks();
 });
 
@@ -450,7 +527,7 @@ function cellTweet(opts: { avatar?: boolean; userName?: boolean } = {}): {
 
 /** Grabs the mount() closure main.tsx handed to the most recent overlays.attach() call. */
 function lastMount(): () => (() => void) | null {
-  return H.fake.overlays.attach.mock.calls.at(-1)![1] as () => (() => void) | null;
+  return present(H.fake.overlays.attach.mock.calls.at(-1))[1];
 }
 
 describe("content boot (main.tsx)", () => {
@@ -458,10 +535,10 @@ describe("content boot (main.tsx)", () => {
     H.config.settings = { backend: "rest", activation: "auto", highContrast: false };
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
-    H.cap.selection!.add({ screenName: "alice" });
+    present(H.cap.selection).add({ screenName: "alice" });
     sendMessage.mockClear();
 
-    pageShowListener!({ persisted: true } as PageTransitionEvent);
+    dispatchTo(pageShowListener, pageShow(true));
 
     expect(sendMessage).toHaveBeenCalledWith({ type: "lasso:badge", count: 1 });
   });
@@ -474,9 +551,9 @@ describe("content boot (main.tsx)", () => {
     expect(H.cap.xPageOptions).toMatchObject({
       initialBackend: "rest",
       settings: H.fake.settings,
-      graphqlCache: expect.any(Object),
-      findAuthorCaret: expect.any(Function),
-      dispatchSyntheticEscape: expect.any(Function),
+      graphqlCache: anyObject,
+      findAuthorCaret: anyFunction,
+      dispatchSyntheticEscape: anyFunction,
     });
     expect(H.cap.controllerDeps?.backend).toBe(H.fake.xPage.lists);
   });
@@ -485,10 +562,10 @@ describe("content boot (main.tsx)", () => {
     await importMain();
     sendMessage.mockClear();
 
-    pageShowListener!({ persisted: false } as PageTransitionEvent);
+    dispatchTo(pageShowListener, pageShow(false));
     expect(sendMessage).not.toHaveBeenCalled();
 
-    pageShowListener!({ persisted: true } as PageTransitionEvent);
+    dispatchTo(pageShowListener, pageShow(true));
     expect(sendMessage).toHaveBeenCalledWith({ type: "lasso:state", state: "asleep" });
   });
 
@@ -497,10 +574,10 @@ describe("content boot (main.tsx)", () => {
     H.config.settings = { backend: "rest", activation: "auto", highContrast: false };
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
-    H.cap.selection!.add({ screenName: "alice" });
+    present(H.cap.selection).add({ screenName: "alice" });
     sendMessage.mockClear();
 
-    prerenderingChangeListener!();
+    dispatchTo(prerenderingChangeListener, new Event("prerenderingchange"));
 
     expect(sendMessage).toHaveBeenCalledWith({ type: "lasso:badge", count: 1 });
   });
@@ -526,7 +603,7 @@ describe("content boot (main.tsx)", () => {
 
     // status query is answered "asleep" before activation.
     const beforeWake = vi.fn();
-    H.cap.onMessage!({ type: "lasso:status" }, {}, beforeWake);
+    present(H.cap.onMessage)({ type: "lasso:status" }, {}, beforeWake);
     expect(beforeWake).toHaveBeenCalledWith({ awake: false });
 
     // Options may have changed while this on-demand tab was asleep. start() reads
@@ -536,20 +613,20 @@ describe("content boot (main.tsx)", () => {
       highContrast: true,
     };
     // popup wakes this tab → start() runs with activatedByUser=true.
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() => expect(H.fake.controller.wake).toHaveBeenCalled());
     expect(H.fake.scanner.start).toHaveBeenCalled();
 
     // a second activate is a no-op (started guard); status now answers "awake".
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     const afterWake = vi.fn();
-    H.cap.onMessage!({ type: "lasso:status" }, {}, afterWake);
+    present(H.cap.onMessage)({ type: "lasso:status" }, {}, afterWake);
     expect(afterWake).toHaveBeenCalledWith({ awake: true });
     expect(H.fake.controller.wake).toHaveBeenCalledTimes(1);
     // An unrelated and wrong-way content message are ignored.
-    H.cap.onMessage!({ type: "noise" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "noise" }, {}, vi.fn());
     const wrongWay = vi.fn();
-    H.cap.onMessage!({ type: "lasso:badge", count: 3 }, {}, wrongWay);
+    present(H.cap.onMessage)({ type: "lasso:badge", count: 3 }, {}, wrongWay);
     expect(wrongWay).not.toHaveBeenCalled();
 
     // highContrast marked the UI host.
@@ -558,37 +635,32 @@ describe("content boot (main.tsx)", () => {
     expect(H.fake.settings.get).toHaveBeenCalledTimes(3);
 
     // ---- one X page seam owns List reads and quick REST actions ----
-    await H.cap.listCacheLoader!();
+    await present(H.cap.listCacheLoader)();
     expect(H.fake.xPage.ownedLists).toHaveBeenCalled();
-    H.cap.pickerDeps!.recentIds("1", 5);
+    present(H.cap.pickerDeps).recentIds("1", 5);
     expect(H.fake.listUsage.recentIds).toHaveBeenCalledWith("1", 5);
-    await H.cap.pickerDeps!.memberships("alice");
+    await present(H.cap.pickerDeps).memberships("alice");
     expect(H.fake.xPage.membershipListIds).toHaveBeenCalledWith("alice");
-    expect(H.cap.pickerDeps!.membershipStore).toMatchObject({
-      recordAssign: expect.any(Function),
-      observe: expect.any(Function),
+    expect(present(H.cap.pickerDeps).membershipStore).toMatchObject({
+      recordAssign: anyFunction,
+      observe: anyFunction,
     });
-    H.cap.pickerDeps!.currentOwner();
+    present(H.cap.pickerDeps).currentOwner();
     expect(H.spy.getCurrentAccount).toHaveBeenCalled();
 
     // ---- membership store built from the configured Convex creds ----
-    expect(H.cap.membershipArgs![0]).toMatchObject({
+    expect(present(H.cap.membershipArgs)[0]).toMatchObject({
       convexUrl: "https://x.convex.cloud",
       convexDeviceKey: "k",
     });
     // main.tsx passes a *loader*, not the builder: the Convex client is a dynamic
     // chunk. Resolving it proves the import() is wired to the right export.
-    const loadConvex = H.cap.membershipArgs![1] as () => Promise<unknown>;
+    const loadConvex = present(H.cap.membershipArgs)[1];
     await expect(loadConvex()).resolves.toBe(H.spy.buildConvex);
 
     // ---- controller deps: quick actions, target, anchor, openUrl, owner ----
-    const deps = H.cap.controllerDeps!;
-    const quick = deps.quick as {
-      mute: AnyFn;
-      unmute: AnyFn;
-      block: AnyFn;
-      notInterested: AnyFn;
-    };
+    const deps = present(H.cap.controllerDeps);
+    const quick = deps.quick;
     await quick.mute("alice");
     await quick.unmute("alice");
     await quick.block("alice");
@@ -599,13 +671,13 @@ describe("content boot (main.tsx)", () => {
     expect(H.fake.xPage.block).toHaveBeenCalledWith("alice");
     expect(H.fake.caret.notInterested).toHaveBeenCalledWith(tweetForCaret);
 
-    (deps.openUrl as AnyFn)("https://example.com");
+    deps.openUrl("https://example.com");
     expect(openSpy).toHaveBeenCalledWith("https://example.com", "_blank", "noopener");
-    (deps.currentOwner as AnyFn)();
+    deps.currentOwner();
     expect(H.spy.getCurrentAccount).toHaveBeenCalled();
 
     // target.tweet is the hover tracker's targetTweet; target.author derives from it.
-    const target = deps.target as { author: AnyFn; tweet: AnyFn };
+    const target = deps.target;
     expect(target.tweet()).toBeNull(); // hover tracker's default mock: nothing hovered
     expect(target.author()).toBeNull();
     const focused = cellTweet({}).article;
@@ -619,70 +691,57 @@ describe("content boot (main.tsx)", () => {
     H.fake.hover.targetTweet.mockReturnValue(null);
 
     // anchorFor: a caret with a real rect clamps to the viewport; a zero rect → null.
-    const anchorFor = deps.anchorFor as (el: Element) => unknown;
+    const anchorFor = deps.anchorFor;
     const withCaret = document.createElement("div");
     const caret = document.createElement("div");
     caret.setAttribute("data-testid", "caret");
-    caret.getBoundingClientRect = () =>
-      ({
-        right: 100,
-        bottom: 200,
-        width: 10,
-        height: 10,
-        left: 90,
-        top: 190,
-      }) as DOMRect;
+    caret.getBoundingClientRect = () => new DOMRect(90, 190, 10, 10);
     withCaret.appendChild(caret);
     expect(anchorFor(withCaret)).toMatchObject({
-      left: expect.any(Number),
-      top: expect.any(Number),
+      left: anyNumber,
+      top: anyNumber,
     });
     expect(anchorFor(document.createElement("div"))).toBeNull(); // no caret, zero rect
 
     // ---- keyboard run, route sync, scanner onScan, health breakage ----
-    H.cap.keyboardRun!("toggle-select-mode");
+    present(H.cap.keyboardRun)("toggle-select-mode");
     expect(H.fake.controller.command).toHaveBeenCalledWith("toggle-select-mode");
     H.fake.controller.command.mockReturnValueOnce(false);
     H.fake.filter.dismiss.mockReturnValueOnce(true);
-    H.cap.keyboardRun!("escape");
+    present(H.cap.keyboardRun)("escape");
     expect(H.fake.controller.command).toHaveBeenLastCalledWith("escape");
     expect(H.fake.filter.dismiss).toHaveBeenCalledTimes(1);
-    const app = deps.app as {
-      welcomeOpen: { value: boolean };
-      pickerOpen: { value: boolean };
-    };
+    const app = deps.app;
     app.welcomeOpen.value = true;
-    expect(H.cap.keyboardSurfaces!.modalOpen()).toBe(true);
-    expect(H.cap.keyboardSurfaces!.togglePalette()).toBe(true);
+    expect(present(H.cap.keyboardSurfaces).modalOpen()).toBe(true);
+    expect(present(H.cap.keyboardSurfaces).togglePalette()).toBe(true);
     expect(H.fake.filter.togglePalette).not.toHaveBeenCalled();
     app.welcomeOpen.value = false;
     app.pickerOpen.value = true;
-    expect(H.cap.keyboardSurfaces!.modalOpen()).toBe(true);
-    expect(H.cap.keyboardSurfaces!.togglePalette()).toBe(true);
+    expect(present(H.cap.keyboardSurfaces).modalOpen()).toBe(true);
+    expect(present(H.cap.keyboardSurfaces).togglePalette()).toBe(true);
     expect(H.fake.filter.togglePalette).not.toHaveBeenCalled();
     app.pickerOpen.value = false;
-    H.cap.routeCb!();
+    present(H.cap.routeCb)();
     expect(H.fake.filter.sync).toHaveBeenCalled();
-    H.cap.scannerOpts!.onScan!(3, 1);
+    present(present(H.cap.scannerOpts).onScan)(3, 1);
     expect(H.fake.health.record).toHaveBeenCalledWith(3, 1);
-    H.cap.healthOnBreakage!();
+    present(H.cap.healthOnBreakage)();
     expect(H.fake.controller.reportBreakage).toHaveBeenCalled();
 
     // filter feature resolves which timeline it is on via the route module, so a
     // bound scope's preset can be applied on arrival (spec #31).
-    H.cap.filterDeps!.scope();
+    present(H.cap.filterDeps).scope();
     expect(H.spy.resolveScope).toHaveBeenCalledWith(location.pathname);
-    const filterInScope = deps.filterInScope as () => boolean;
+    const filterInScope = deps.filterInScope;
     H.spy.isInScope.mockReturnValueOnce(false);
     expect(filterInScope()).toBe(false); // off-route keys fall through in the controller
     H.spy.isInScope.mockReturnValueOnce(true);
     expect(filterInScope()).toBe(true); // and resume on a supported timeline
 
     // ---- the App vnode handed to the UI host exposes a working openUrl ----
-    const appVnode = H.fake.uiHost.render.mock.calls[0]![0] as {
-      props: { openUrl: AnyFn };
-    };
-    appVnode.props.openUrl("https://app.example");
+    const appVnode = present(H.fake.uiHost.render.mock.calls[0])[0];
+    vnodeFn(appVnode, "openUrl")("https://app.example");
     expect(openSpy).toHaveBeenCalledWith("https://app.example", "_blank", "noopener");
 
     // ---- hover-tracker wiring: resolve does the outermost-tweet walk, fallback
@@ -696,14 +755,14 @@ describe("content boot (main.tsx)", () => {
     inner.appendChild(innerChild);
     innerCell.appendChild(inner);
     outer.appendChild(innerCell);
-    expect(H.cap.hoverDeps!.resolve(innerChild)).toBe(outer);
-    expect(H.cap.hoverDeps!.resolve(null)).toBeNull();
+    expect(present(H.cap.hoverDeps).resolve(innerChild)).toBe(outer);
+    expect(present(H.cap.hoverDeps).resolve(null)).toBeNull();
     H.spy.getFocusedTweet.mockReturnValueOnce(outer);
-    expect(H.cap.hoverDeps!.fallback()).toBe(outer);
+    expect(present(H.cap.hoverDeps).fallback()).toBe(outer);
 
     // ---- scanner callback drives classify + overlay attach ----
     const a = cellTweet({ avatar: true });
-    H.cap.scannerCb!(a.article);
+    present(H.cap.scannerCb)(a.article);
     expect(H.fake.filter.classify).toHaveBeenCalledWith(a.article);
     expect(H.fake.overlays.attach).toHaveBeenCalledWith(a.article, expect.any(Function));
     let mountFn = lastMount();
@@ -711,36 +770,34 @@ describe("content boot (main.tsx)", () => {
     expect(disposeA).toBeTypeOf("function");
     // overlay injected into the avatar; the OverlayBinding vnode wires onToggle
     // and its hovered computed tracks visualHover (which onHover mirrors into).
-    const overlayCall = H.spy.render.mock.calls.at(-1) as [
-      { props: { onToggle: AnyFn; hovered: { value: unknown } } },
-      unknown,
-    ];
-    overlayCall[0].props.onToggle();
+    const overlayVnode = present(H.spy.render.mock.calls.at(-1))[0];
+    const overlayHovered = vnodeBox(overlayVnode, "hovered");
+    vnodeFn(overlayVnode, "onToggle")();
     expect(H.fake.controller.toggleSelect).toHaveBeenCalled();
-    expect(overlayCall[0].props.hovered.value).toBe(false);
-    H.cap.hoverDeps!.onHover(a.article);
-    expect(overlayCall[0].props.hovered.value).toBe(true);
-    H.cap.hoverDeps!.onHover(null);
-    expect(overlayCall[0].props.hovered.value).toBe(false);
+    expect(overlayHovered.value).toBe(false);
+    present(H.cap.hoverDeps).onHover(a.article);
+    expect(overlayHovered.value).toBe(true);
+    present(H.cap.hoverDeps).onHover(null);
+    expect(overlayHovered.value).toBe(false);
 
     // re-mounting the same host is injectOverlay's own guard (overlay flag present).
     expect(mountFn()).toBeNull();
 
     // the disposer unmounts the Preact tree (drops signal subscriptions) and
     // removes the host, matching the map-registry contract overlay-lifecycle relies on.
-    disposeA!();
+    present(disposeA)();
     expect(H.spy.render.mock.calls.at(-1)).toEqual([null, expect.anything()]);
     expect(a.article.querySelector("[data-lasso-overlay]")).toBeNull();
 
     // non-static avatar position branch.
     H.config.computedPosition = "relative";
-    H.cap.scannerCb!(cellTweet({ avatar: true }).article);
+    present(H.cap.scannerCb)(cellTweet({ avatar: true }).article);
     lastMount()();
 
     // avatar-absent: anchor falls back to User-Name, then to the article itself.
-    H.cap.scannerCb!(cellTweet({ userName: true }).article);
+    present(H.cap.scannerCb)(cellTweet({ userName: true }).article);
     lastMount()();
-    H.cap.scannerCb!(cellTweet({}).article);
+    present(H.cap.scannerCb)(cellTweet({}).article);
     lastMount()();
 
     // A first-seen hidden cell mounts its overlay. Restoration reveals the
@@ -750,25 +807,22 @@ describe("content boot (main.tsx)", () => {
     });
     const stub = cellTweet({ avatar: true });
     const attachCallsBefore = H.fake.overlays.attach.mock.calls.length;
-    H.cap.scannerCb!(stub.article);
+    present(H.cap.scannerCb)(stub.article);
     expect(stub.cell.hasAttribute("data-lasso-filtered")).toBe(true);
     expect(H.fake.filter.classify.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      H.fake.overlays.attach.mock.invocationCallOrder.at(-1)!,
+      present(H.fake.overlays.attach.mock.invocationCallOrder.at(-1)),
     );
     expect(H.fake.overlays.attach.mock.calls.length).toBe(attachCallsBefore + 1);
     const disposeStub = lastMount()();
     const hiddenHost = stub.article.querySelector("[data-lasso-overlay]");
     expect(hiddenHost).not.toBeNull();
-    const hiddenOverlayCall = H.spy.render.mock.calls.at(-1) as [
-      { props: { onToggle: AnyFn } },
-      unknown,
-    ];
+    const hiddenOverlayToggle = vnodeFn(present(H.spy.render.mock.calls.at(-1))[0], "onToggle");
     const hiddenTogglesBefore = H.fake.controller.toggleSelect.mock.calls.length;
 
     stub.cell.removeAttribute("data-lasso-filtered");
     expect(stub.article.querySelector("[data-lasso-overlay]")).toBe(hiddenHost);
     expect(H.fake.overlays.attach.mock.calls.length).toBe(attachCallsBefore + 1);
-    hiddenOverlayCall[0].props.onToggle();
+    hiddenOverlayToggle();
     expect(H.fake.controller.toggleSelect.mock.calls.length).toBe(hiddenTogglesBefore + 1);
     disposeStub?.();
 
@@ -776,16 +830,16 @@ describe("content boot (main.tsx)", () => {
     const authorless = cellTweet({ avatar: true });
     const overlayCallsBefore = H.fake.overlays.attach.mock.calls.length;
     H.spy.extractAuthor.mockReturnValueOnce(null);
-    H.cap.scannerCb!(authorless.article);
+    present(H.cap.scannerCb)(authorless.article);
     expect(H.fake.filter.classify).toHaveBeenCalledWith(authorless.article);
     expect(H.fake.overlays.attach).toHaveBeenCalledTimes(overlayCallsBefore);
 
     // ---- select-tap wiring: isActive mirrors selectMode; resolveTarget applies
     // the overlay/lasso-root/no-tweet guards; onToggle extracts the author and
     // toggles, returning false when extraction fails (nothing to suppress) ----
-    const selectTap = H.cap.selectTapDeps!;
+    const selectTap = present(H.cap.selectTapDeps);
     expect(selectTap.isActive()).toBe(false); // selectMode starts off
-    H.cap.selection!.setSelectMode(true);
+    present(H.cap.selection).setSelectMode(true);
     expect(selectTap.isActive()).toBe(true);
 
     const sel = cellTweet({ avatar: true }).article;
@@ -836,7 +890,7 @@ describe("content boot (main.tsx)", () => {
     await importMain();
 
     const response = vi.fn();
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, response)).toBe<unknown>(true);
+    expect(present(H.cap.onMessage)({ type: "lasso-activate" }, {}, response)).toBe<unknown>(true);
     expect(response).not.toHaveBeenCalled();
 
     await vi.waitFor(() => expect(response).toHaveBeenCalledWith({ awake: false }));
@@ -864,7 +918,7 @@ describe("content boot (main.tsx)", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await importMain();
 
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() =>
       expect(log).toHaveBeenCalledWith("[Lasso] activation cleanup failed", expect.any(Error)),
     );
@@ -881,7 +935,7 @@ describe("content boot (main.tsx)", () => {
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
     const tweet = cellTweet({ avatar: true });
-    H.cap.scannerCb!(tweet.article);
+    present(H.cap.scannerCb)(tweet.article);
     H.config.shadowError = true;
 
     expect(lastMount()).toThrow("shadow unavailable");
@@ -891,7 +945,7 @@ describe("content boot (main.tsx)", () => {
   it("on-demand hotkey enters select mode after a not-onboarded boot", async () => {
     H.config.onboarded = false;
     await importMain();
-    const dormant = H.cap.keyboardLayers![0]!;
+    const dormant = present(present(H.cap.keyboardLayers)[0]);
     expect(dormant.keymap).toEqual([{ combo: "c", command: "toggle-select-mode" }]);
 
     dormant.run("toggle-select-mode");
@@ -900,7 +954,7 @@ describe("content boot (main.tsx)", () => {
     expect(H.fake.controller.wake).not.toHaveBeenCalled();
     expect(H.cap.keyboardLayers).toHaveLength(2);
     expect(dormant.dispose).toHaveBeenCalledTimes(1);
-    expect(H.cap.keyboardLayers![1]!.dispose).not.toHaveBeenCalled();
+    expect(present(present(H.cap.keyboardLayers)[1]).dispose).not.toHaveBeenCalled();
   });
 
   it("does not open the welcome card over a Picker that opened during the onboarding read", async () => {
@@ -909,12 +963,9 @@ describe("content boot (main.tsx)", () => {
       () => new Promise<boolean>((resolve) => (answer = resolve)),
     );
     await importMain();
-    H.cap.keyboardLayers![0]!.run("toggle-select-mode");
+    present(present(H.cap.keyboardLayers)[0]).run("toggle-select-mode");
     await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
-    const app = H.cap.controllerDeps!.app as {
-      welcomeOpen: { value: boolean };
-      pickerOpen: { value: boolean };
-    };
+    const app = present(H.cap.controllerDeps).app;
     app.pickerOpen.value = true;
 
     answer(false);
@@ -928,7 +979,7 @@ describe("content boot (main.tsx)", () => {
     H.fake.coach.isOnboarded.mockRejectedValueOnce(new Error("first boot fails"));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await importMain();
-    const dormant = H.cap.keyboardLayers![0]!;
+    const dormant = present(present(H.cap.keyboardLayers)[0]);
 
     dormant.run("toggle-select-mode");
     await vi.waitFor(() => expect(H.fake.scanner.stop).toHaveBeenCalledTimes(1));
@@ -951,9 +1002,9 @@ describe("content boot (main.tsx)", () => {
     );
     await importMain();
 
-    H.cap.keyboardLayers![0]!.run("toggle-select-mode");
+    present(present(H.cap.keyboardLayers)[0]).run("toggle-select-mode");
     const toolbar = vi.fn();
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, toolbar)).toBe<unknown>(true);
+    expect(present(H.cap.onMessage)({ type: "lasso-activate" }, {}, toolbar)).toBe<unknown>(true);
     await vi.waitFor(() => expect(H.fake.installFilter).toHaveBeenCalledTimes(1));
     expect(toolbar).not.toHaveBeenCalled();
 
@@ -973,14 +1024,14 @@ describe("content boot (main.tsx)", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await importMain();
 
-    H.cap.keyboardLayers![0]!.run("toggle-select-mode");
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(present(H.cap.keyboardLayers)[0]).run("toggle-select-mode");
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() =>
       expect(log).toHaveBeenCalledWith("[Lasso] wake intent failed", expect.any(Error)),
     );
     expect(log).toHaveBeenCalledWith("[Lasso] select-mode intent failed", expect.any(Error));
     const status = vi.fn();
-    H.cap.onMessage!({ type: "lasso:status" }, {}, status);
+    present(H.cap.onMessage)({ type: "lasso:status" }, {}, status);
     expect(status).toHaveBeenCalledWith({ awake: true });
     log.mockRestore();
   });
@@ -991,12 +1042,12 @@ describe("content boot (main.tsx)", () => {
     await importMain();
 
     const failed = vi.fn();
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, failed);
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, failed);
     await vi.waitFor(() => expect(failed).toHaveBeenCalledWith({ awake: false }));
 
     H.fake.coach.isOnboarded.mockResolvedValueOnce(false);
     const retried = vi.fn();
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, retried);
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, retried);
     await vi.waitFor(() => expect(retried).toHaveBeenCalledWith({ awake: true }));
     expect(H.fake.scanner.start).toHaveBeenCalledTimes(2);
     expect(H.fake.controller.wake).toHaveBeenCalledTimes(1);
@@ -1015,7 +1066,7 @@ describe("content boot (main.tsx)", () => {
     await vi.waitFor(() => expect(H.fake.settings.get).toHaveBeenCalledTimes(1));
 
     const response = vi.fn();
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, response);
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, response);
     await vi.waitFor(() => expect(response).toHaveBeenCalledWith({ awake: true }));
     const messagesBeforeFailure = sendMessage.mock.calls.length;
 
@@ -1049,24 +1100,20 @@ describe("content boot (main.tsx)", () => {
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
 
     const a = cellTweet({ avatar: true });
-    H.cap.scannerCb!(a.article);
+    present(H.cap.scannerCb)(a.article);
     lastMount()();
-    const overlayCall = H.spy.render.mock.calls.at(-1) as [
-      { props: { hovered: { value: unknown } } },
-      unknown,
-    ];
-    const hoveredA = overlayCall[0].props.hovered;
+    const hoveredA = vnodeBox(present(H.spy.render.mock.calls.at(-1))[0], "hovered");
 
-    H.cap.hoverDeps!.onHover(a.article); // visualHover now points at a.article
+    present(H.cap.hoverDeps).onHover(a.article); // visualHover now points at a.article
     expect(hoveredA.value).toBe(true);
 
     const b = document.createElement("article");
-    H.cap.scannerOpts!.onTweetRemoved!(b); // unrelated removal — visualHover untouched
+    present(present(H.cap.scannerOpts).onTweetRemoved)(b); // unrelated removal — visualHover untouched
     expect(H.fake.overlays.releaseFor).toHaveBeenCalledWith(b);
     expect(H.fake.hover.release).toHaveBeenCalledWith(b);
     expect(hoveredA.value).toBe(true);
 
-    H.cap.scannerOpts!.onTweetRemoved!(a.article); // the hovered article is pruned
+    present(present(H.cap.scannerOpts).onTweetRemoved)(a.article); // the hovered article is pruned
     expect(H.fake.overlays.releaseFor).toHaveBeenCalledWith(a.article);
     expect(H.fake.hover.release).toHaveBeenCalledWith(a.article);
     expect(hoveredA.value).toBe(false);
@@ -1083,11 +1130,11 @@ describe("content boot (main.tsx)", () => {
     };
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
-    const onMirrorResult = H.cap.controllerDeps!.onMirrorResult as (r: unknown) => void;
+    const onMirrorResult = present(H.cap.controllerDeps).onMirrorResult;
     expect(onMirrorResult).toBeTypeOf("function");
 
-    expect(H.cap.controllerDeps!.mirrorConfigurationId).toBeTypeOf("function");
-    expect((H.cap.controllerDeps!.mirrorConfigurationId as () => string | null)()).toBe("mirror-1");
+    expect(present(H.cap.controllerDeps).mirrorConfigurationId).toBeTypeOf("function");
+    expect(present(H.cap.controllerDeps).mirrorConfigurationId()).toBe("mirror-1");
     onMirrorResult({ ok: true, at: 1, configId: "mirror-1" });
     expect(H.fake.mirrorStore.publish).toHaveBeenCalledWith({
       ok: true,
@@ -1104,9 +1151,7 @@ describe("content boot (main.tsx)", () => {
     };
     await importMain();
     await vi.waitFor(() => expect(H.cap.controllerDeps).toBeTypeOf("object"));
-    const mirrorConfigurationId = H.cap.controllerDeps!.mirrorConfigurationId as () =>
-      | string
-      | null;
+    const mirrorConfigurationId = present(H.cap.controllerDeps).mirrorConfigurationId;
     expect(mirrorConfigurationId()).toBeNull();
     expect(H.fake.mirrorStore.publish).not.toHaveBeenCalled();
   });
@@ -1128,9 +1173,7 @@ describe("content boot (main.tsx)", () => {
     };
     await importMain();
     await vi.waitFor(() => expect(H.cap.membershipArgs).toBeDefined());
-    const store = H.cap.controllerDeps!.membershipStore as {
-      recordAssign: (owner: unknown, list: unknown, changes: unknown[]) => Promise<void>;
-    };
+    const store = present(H.cap.controllerDeps).membershipStore;
 
     await store.recordAssign({ userId: "1", screenName: "operator" }, { id: "L1", name: "A" }, []);
     expect(retained.recordAssign).toHaveBeenCalledOnce();
@@ -1157,7 +1200,7 @@ describe("content boot (main.tsx)", () => {
     expect(H.fake.uiHost.host.hasAttribute("data-hc")).toBe(false);
     // overlay attach with highContrast off + non-avatar fallback path.
     H.config.computedPosition = "relative";
-    H.cap.scannerCb!(cellTweet({ userName: true }).article);
+    present(H.cap.scannerCb)(cellTweet({ userName: true }).article);
     lastMount()();
   });
 
@@ -1172,21 +1215,21 @@ describe("content boot (main.tsx)", () => {
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
 
-    expect(H.cap.keyboardRun!("toggle-select-mode")).toBe(true);
+    expect(present(H.cap.keyboardRun)("toggle-select-mode")).toBe(true);
     expect(H.fake.controller.command).not.toHaveBeenCalled();
     expect(H.fake.filter.dismiss).not.toHaveBeenCalled();
 
-    expect(H.cap.keyboardRun!("escape")).toBe(true);
+    expect(present(H.cap.keyboardRun)("escape")).toBe(true);
     expect(H.fake.filter.dismiss).toHaveBeenCalledOnce();
     expect(H.fake.controller.command).not.toHaveBeenCalled();
-    expect(H.cap.keyboardSurfaces!.modalOpen()).toBe(true);
+    expect(present(H.cap.keyboardSurfaces).modalOpen()).toBe(true);
   });
 
   it("passes synthetic Escape and author-caret lookup into the page driver", async () => {
     H.config.settings = { backend: "rest", activation: "auto", highContrast: false };
     await importMain();
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
-    const driver = H.cap.xPageOptions!;
+    const driver = present(H.cap.xPageOptions);
     const unusable = document.createElement("article");
     unusable.setAttribute("data-testid", "tweet");
     document.body.appendChild(unusable);
@@ -1197,7 +1240,7 @@ describe("content boot (main.tsx)", () => {
     article.appendChild(caret);
     document.body.appendChild(article);
     H.spy.extractAuthor.mockImplementation((node) =>
-      node === unusable || node === article ? ({ screenName: "Alice" } as never) : null,
+      node === unusable || node === article ? { screenName: "Alice" } : null,
     );
 
     // A reused earlier Alice cell without a caret cannot hide a later usable cell.
@@ -1212,7 +1255,7 @@ describe("content boot (main.tsx)", () => {
     pageDocument.addEventListener("keydown", onDocument, { once: true });
     driver.dispatchSyntheticEscape(pageDocument);
     expect(onDocument).toHaveBeenCalledWith(expect.objectContaining({ key: "Escape" }));
-    H.spy.extractAuthor.mockReturnValue({ screenName: "a" } as never);
+    H.spy.extractAuthor.mockReturnValue({ screenName: "a" });
   });
 
   it("keeps root and late overlay hosts live across high-contrast changes", async () => {
@@ -1227,9 +1270,9 @@ describe("content boot (main.tsx)", () => {
     expect(root.hasAttribute("data-hc")).toBe(false);
 
     const tweet = cellTweet({ avatar: true });
-    H.cap.scannerCb!(tweet.article);
-    const dispose = lastMount()()!;
-    const overlay = H.cap.shadowHost!;
+    present(H.cap.scannerCb)(tweet.article);
+    const dispose = present(lastMount()());
+    const overlay = present(H.cap.shadowHost);
     expect(overlay.hasAttribute("data-hc")).toBe(false);
 
     publishSettings({ highContrast: true });
@@ -1302,7 +1345,7 @@ describe("content boot (main.tsx)", () => {
       })
       .mockImplementationOnce(() => {});
 
-    expect(H.cap.onMessage!({ type: "lasso-activate" }, {}, reply)).toBe<unknown>(true);
+    expect(present(H.cap.onMessage)({ type: "lasso-activate" }, {}, reply)).toBe<unknown>(true);
     await vi.waitFor(() => expect(reply).toHaveBeenLastCalledWith({ awake: false }));
     expect(log).toHaveBeenCalledWith("[Lasso] activation response failed", expect.any(Error));
     log.mockRestore();
@@ -1311,7 +1354,7 @@ describe("content boot (main.tsx)", () => {
   it("keeps dormant hotkey retryable when the initial settings read fails", async () => {
     H.fake.settings.get.mockRejectedValueOnce(new Error("storage dead"));
     await importMain();
-    const dormant = H.cap.keyboardLayers![0]!;
+    const dormant = present(present(H.cap.keyboardLayers)[0]);
     expect(dormant.dispose).not.toHaveBeenCalled();
     dormant.run("toggle-select-mode");
     await vi.waitFor(() => expect(H.fake.controller.trySelectMode).toHaveBeenCalledTimes(1));
@@ -1327,9 +1370,9 @@ describe("content boot (main.tsx)", () => {
     // With no app modal open, the `appState.modalOpen() || …` short-circuit falls
     // through to Filter: each surface delegates to filter.isPaletteOpen() /
     // filter.togglePalette() (the previously-uncovered right-hand arm).
-    expect(H.cap.keyboardSurfaces!.modalOpen()).toBe(false);
+    expect(present(H.cap.keyboardSurfaces).modalOpen()).toBe(false);
     expect(H.fake.filter.isPaletteOpen).toHaveBeenCalled();
-    expect(H.cap.keyboardSurfaces!.togglePalette()).toBe(false);
+    expect(present(H.cap.keyboardSurfaces).togglePalette()).toBe(false);
     expect(H.fake.filter.togglePalette).toHaveBeenCalled();
   });
 
@@ -1345,9 +1388,9 @@ describe("content boot (main.tsx)", () => {
 
     // A toolbar wake starts the boot; while it is still booting the dormant
     // hotkey fires, queuing a select-mode intent onto the same in-flight boot.
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() => expect(H.fake.installFilter).toHaveBeenCalledTimes(1));
-    H.cap.keyboardLayers![0]!.run("toggle-select-mode");
+    present(present(H.cap.keyboardLayers)[0]).run("toggle-select-mode");
 
     resolveFeature();
     await vi.waitFor(() => expect(H.fake.controller.trySelectMode).toHaveBeenCalledTimes(1));
@@ -1383,7 +1426,7 @@ describe("content boot (main.tsx)", () => {
 
     // A toolbar wake commits awake (its install() reads the resolved store copy)
     // while main()'s dormant settings read is still pending.
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() => expect(H.fake.scanner.start).toHaveBeenCalled());
     const before = sendMessage.mock.calls.length;
 
@@ -1417,7 +1460,7 @@ describe("content boot (main.tsx)", () => {
 
     // A toolbar wake starts a boot that stalls inside installFilter, so
     // activationState is "booting" (neither awake nor idle) when main() resumes.
-    H.cap.onMessage!({ type: "lasso-activate" }, {}, vi.fn());
+    present(H.cap.onMessage)({ type: "lasso-activate" }, {}, vi.fn());
     await vi.waitFor(() => expect(H.fake.installFilter).toHaveBeenCalledTimes(1));
     const before = sendMessage.mock.calls.length;
 

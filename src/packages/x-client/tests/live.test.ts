@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { fakeFetch } from "@tests/helpers/fakes";
+
+import { present } from "@/core/narrow";
+import { DEFAULT_SETTINGS } from "@/core/settings";
 import type { LassoSettings, SettingsStore } from "@/core/settings";
 import { DomXListApi } from "@/packages/x-client/dom-api";
 import type { PageDriver } from "@/packages/x-client/dom-page-driver";
@@ -11,7 +15,7 @@ function settings() {
   const listeners = new Set<(next: LassoSettings) => void>();
   return {
     emit(next: Partial<LassoSettings>) {
-      for (const listener of listeners) listener(next as LassoSettings);
+      for (const listener of listeners) listener({ ...DEFAULT_SETTINGS, ...next });
     },
     store: {
       subscribe(listener: (next: LassoSettings) => void) {
@@ -31,7 +35,7 @@ function runtime() {
     close: async () => {},
   };
   return {
-    fetch: vi.fn() as unknown as typeof fetch,
+    fetch: fakeFetch(vi.fn()),
     credentials: vi.fn(() => ({ csrf: "c", bearer: "b" })),
     createPageDriver: vi.fn(() => driver),
   };
@@ -58,7 +62,7 @@ describe("createLiveXListApi", () => {
   it("keeps the latest subscribed backend even when subscribe emits immediately", () => {
     const immediate = {
       subscribe(listener: (next: LassoSettings) => void) {
-        listener({ backend: "graphql" } as LassoSettings);
+        listener({ ...DEFAULT_SETTINGS, backend: "graphql" });
         return () => {};
       },
     } satisfies Pick<SettingsStore, "subscribe">;
@@ -82,7 +86,7 @@ describe("createLiveXListApi", () => {
 
     live.dispose();
     live.dispose();
-    listener!({ backend: "graphql" } as LassoSettings);
+    present(listener)({ ...DEFAULT_SETTINGS, backend: "graphql" });
 
     expect(unsubscribe).toHaveBeenCalledOnce();
     expect(live.snapshot()).toBe(rest);

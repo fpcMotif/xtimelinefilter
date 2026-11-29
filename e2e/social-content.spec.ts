@@ -149,11 +149,14 @@ for (const platform of ["threads", "instagram"] as const) {
     await page.keyboard.press("Alt+Shift+b");
     await expect
       .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __collections: { lastDefault?: { statusId: string } } })
-              .__collections.lastDefault?.statusId,
-        ),
+        page.evaluate(() => {
+          const state: unknown = Reflect.get(window, "__collections");
+          const last: unknown =
+            typeof state === "object" && state !== null ? Reflect.get(state, "lastDefault") : null;
+          const statusId: unknown =
+            typeof last === "object" && last !== null ? Reflect.get(last, "statusId") : null;
+          return statusId;
+        }),
       )
       .toBe(`${platform}:${platform === "threads" ? "TWO-2" : "PHOTO_2"}`);
 

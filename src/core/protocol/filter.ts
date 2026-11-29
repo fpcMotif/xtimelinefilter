@@ -5,7 +5,8 @@ import {
   MAX_FILTER_LANGUAGE_LENGTH,
   type FilterCommand,
 } from "@/core/filter-domain";
-import type { FilterState } from "@/core/filter-types";
+import type { FilterCommandResult, FilterState } from "@/core/filter-types";
+import { isRecord } from "@/core/is-record";
 
 export type FilterRequest =
   | { type: "lasso:filter"; operation: "read"; defaultLanguages: string[] }
@@ -15,7 +16,10 @@ export type FilterRequest =
       defaultLanguages: string[];
       command: FilterCommand;
     };
-export type FilterResponse = { ok: true; state: FilterState } | { ok: false; error: string };
+export type FilterResponse =
+  | { ok: true; state: FilterState }
+  | ({ ok: true } & FilterCommandResult)
+  | { ok: false; error: string };
 
 const isDefaults = (value: unknown): value is string[] =>
   Array.isArray(value) &&
@@ -23,8 +27,6 @@ const isDefaults = (value: unknown): value is string[] =>
   value.every(
     (language) => typeof language === "string" && language.length <= MAX_FILTER_LANGUAGE_LENGTH,
   );
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 
 export function isFilterRequest(msg: unknown): msg is FilterRequest {
   if (!isRecord(msg) || msg.type !== "lasso:filter" || !isDefaults(msg.defaultLanguages)) {
@@ -45,7 +47,7 @@ export function isFilterRequest(msg: unknown): msg is FilterRequest {
   );
 }
 
-function response(raw: unknown): FilterState {
+function accepted(raw: unknown): { state: FilterState; written: unknown } {
   if (!isRecord(raw) || typeof raw.ok !== "boolean") {
     throw new Error("Invalid filter response");
   }
@@ -54,7 +56,17 @@ function response(raw: unknown): FilterState {
     throw new Error(raw.error);
   }
   if (!isFilterState(raw.state)) throw new Error("Invalid filter response");
-  return raw.state;
+  return { state: raw.state, written: raw.written };
+}
+
+function response(raw: unknown): FilterState {
+  return accepted(raw).state;
+}
+
+function commandResponse(raw: unknown): FilterCommandResult {
+  const reply = accepted(raw);
+  if (typeof reply.written !== "boolean") throw new Error("Invalid filter response");
+  return { state: reply.state, written: reply.written };
 }
 
 export function requestFilterRead(defaultLanguages: readonly string[]): Promise<FilterState> {
@@ -70,7 +82,7 @@ export function requestFilterRead(defaultLanguages: readonly string[]): Promise<
 export function requestFilterCommand(
   command: FilterCommand,
   defaultLanguages: readonly string[],
-): Promise<FilterState> {
+): Promise<FilterCommandResult> {
   const request = {
     type: "lasso:filter" as const,
     operation: "command" as const,
@@ -78,5 +90,5 @@ export function requestFilterCommand(
     command,
   };
   if (!isFilterRequest(request)) return Promise.reject(new Error("Invalid filter command"));
-  return chrome.runtime.sendMessage(request).then(response);
+  return chrome.runtime.sendMessage(request).then(commandResponse);
 }

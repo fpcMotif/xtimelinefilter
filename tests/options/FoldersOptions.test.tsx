@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "bun:test";
 
 import { act, fireEvent, render, waitFor } from "@testing-library/preact";
 
+import { present, instanceOf } from "@/core/narrow";
 import { ALWAYS_ASK } from "@/core/settings-domain";
 import type { FoldersClient } from "@/options/folders-client";
 import {
@@ -169,7 +170,7 @@ function fakeFoldersClient(seed: string[] = []) {
     folders: () => folders,
     seedMembership(folderId: string, statusId: string) {
       if (!membership.has(folderId)) membership.set(folderId, new Set());
-      membership.get(folderId)!.add(statusId);
+      present(membership.get(folderId)).add(statusId);
     },
     seedSavedPost(post: SavedPost) {
       savedPosts.set(post.statusId, post);
@@ -217,10 +218,10 @@ describe("FoldersOptions — reading", () => {
   it("renders every Folder's own count and the deduped aggregate total, from two dedicated reads", async () => {
     const fake = fakeFoldersClient(["Research", "Design refs"]);
     const [research, design] = fake.folders();
-    fake.seedMembership(research!.folderId, "1");
-    fake.seedMembership(research!.folderId, "2");
-    fake.seedMembership(design!.folderId, "2"); // shared with Research
-    fake.seedMembership(design!.folderId, "3");
+    fake.seedMembership(present(research).folderId, "1");
+    fake.seedMembership(present(research).folderId, "2");
+    fake.seedMembership(present(design).folderId, "2"); // shared with Research
+    fake.seedMembership(present(design).folderId, "3");
 
     const r = renderFolders(fake.client);
 
@@ -235,9 +236,9 @@ describe("FoldersOptions — reading", () => {
   it("reads all Folder counts in one batch without per-row countFolder calls", async () => {
     const fake = fakeFoldersClient(["Alpha", "Beta", "Gamma"]);
     const [alpha, beta] = fake.folders();
-    fake.seedMembership(alpha!.folderId, "1");
-    fake.seedMembership(beta!.folderId, "2");
-    fake.seedMembership(beta!.folderId, "3");
+    fake.seedMembership(present(alpha).folderId, "1");
+    fake.seedMembership(present(beta).folderId, "2");
+    fake.seedMembership(present(beta).folderId, "3");
 
     const r = renderFolders(fake.client);
 
@@ -292,7 +293,8 @@ describe("FoldersOptions — creating", () => {
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText(/No Folders yet/)).toBeTruthy());
 
-    const createButton = () => r.getByText("Create").closest("button") as HTMLButtonElement;
+    const createButton = () =>
+      instanceOf(HTMLButtonElement, r.getByText("Create").closest("button"));
     expect(createButton().disabled).toBe(true);
 
     fireEvent.change(r.getByLabelText("New Folder name"), { target: { value: "   " } });
@@ -304,14 +306,14 @@ describe("FoldersOptions — creating", () => {
     fireEvent.click(createButton());
 
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
-    expect((r.getByLabelText("New Folder name") as HTMLInputElement).value).toBe("");
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("New Folder name")).value).toBe("");
   });
 
   it("submits on Enter once the name is valid, and does nothing on Enter while blocked", async () => {
     const fake = fakeFoldersClient([]);
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText(/No Folders yet/)).toBeTruthy());
-    const field = r.getByLabelText("New Folder name") as HTMLInputElement;
+    const field = instanceOf(HTMLInputElement, r.getByLabelText("New Folder name"));
 
     fireEvent.keyDown(field, { key: "Enter" });
     expect(fake.calls.includes("createFolder")).toBe(false);
@@ -327,7 +329,7 @@ describe("FoldersOptions — creating", () => {
     const fake = fakeFoldersClient([]);
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText(/No Folders yet/)).toBeTruthy());
-    const field = r.getByLabelText("New Folder name") as HTMLInputElement;
+    const field = instanceOf(HTMLInputElement, r.getByLabelText("New Folder name"));
 
     fireEvent.change(field, { target: { value: "Research" } });
     fireEvent.keyDown(field, { key: "a" });
@@ -340,7 +342,9 @@ describe("FoldersOptions — creating", () => {
     await waitFor(() => expect(r.getByText(/No Folders yet/)).toBeTruthy());
 
     fireEvent.change(r.getByLabelText("New Folder name"), { target: { value: "x".repeat(101) } });
-    expect((r.getByText("Create").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(instanceOf(HTMLButtonElement, r.getByText("Create").closest("button")).disabled).toBe(
+      true,
+    );
     expect(r.getByText(FOLDER_NAME_TOO_LONG)).toBeTruthy();
     expect(fake.calls.includes("createFolder")).toBe(false);
   });
@@ -350,8 +354,10 @@ describe("FoldersOptions — creating", () => {
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("F0")).toBeTruthy());
 
-    expect((r.getByLabelText("New Folder name") as HTMLInputElement).disabled).toBe(true);
-    expect((r.getByText("Create").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    expect(instanceOf(HTMLInputElement, r.getByLabelText("New Folder name")).disabled).toBe(true);
+    expect(instanceOf(HTMLButtonElement, r.getByText("Create").closest("button")).disabled).toBe(
+      true,
+    );
     expect(r.getByText(FOLDER_CAP_REACHED)).toBeTruthy();
   });
 });
@@ -365,11 +371,13 @@ describe("FoldersOptions — renaming", () => {
     fireEvent.focus(r.getByLabelText("Rename Research"));
     fireEvent.change(r.getByLabelText("Rename Research"), { target: { value: "Design refs" } });
     await waitFor(() =>
-      expect((r.getByLabelText("Rename Research") as HTMLInputElement).value).toBe("Design refs"),
+      expect(instanceOf(HTMLInputElement, r.getByLabelText("Rename Research")).value).toBe(
+        "Design refs",
+      ),
     );
     fireEvent.blur(r.getByLabelText("Rename Research"));
 
-    await waitFor(() => expect(fake.folders()[0]!.name).toBe("Design refs"));
+    await waitFor(() => expect(present(fake.folders()[0]).name).toBe("Design refs"));
 
     r.unmount();
     const remounted = renderFolders(fake.client);
@@ -387,7 +395,9 @@ describe("FoldersOptions — renaming", () => {
 
     expect(fake.calls.includes("renameFolder")).toBe(false);
     await waitFor(() =>
-      expect((r.getByLabelText("Rename Research") as HTMLInputElement).value).toBe("Research"),
+      expect(instanceOf(HTMLInputElement, r.getByLabelText("Rename Research")).value).toBe(
+        "Research",
+      ),
     );
   });
 
@@ -395,7 +405,7 @@ describe("FoldersOptions — renaming", () => {
     const fake = fakeFoldersClient(["Research"]);
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByLabelText("Rename Research")).toBeTruthy());
-    const field = r.getByLabelText("Rename Research") as HTMLInputElement;
+    const field = instanceOf(HTMLInputElement, r.getByLabelText("Rename Research"));
 
     // A real focus() call, not fireEvent.focus: the component's Enter
     // handler calls the DOM's own .blur(), which is a no-op unless the
@@ -414,7 +424,7 @@ describe("FoldersOptions — renaming", () => {
     expect(fake.calls.includes("renameFolder")).toBe(false);
 
     fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(fake.folders()[0]!.name).toBe("Design refs"));
+    await waitFor(() => expect(present(fake.folders()[0]).name).toBe("Design refs"));
   });
 });
 
@@ -424,12 +434,14 @@ describe("FoldersOptions — reordering", () => {
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("A")).toBeTruthy());
 
-    expect((r.getByLabelText("Move A up") as HTMLButtonElement).disabled).toBe(true);
-    expect((r.getByLabelText("Move C down") as HTMLButtonElement).disabled).toBe(true);
-    expect((r.getByLabelText("Move A down") as HTMLButtonElement).disabled).toBe(false);
+    expect(instanceOf(HTMLButtonElement, r.getByLabelText("Move A up")).disabled).toBe(true);
+    expect(instanceOf(HTMLButtonElement, r.getByLabelText("Move C down")).disabled).toBe(true);
+    expect(instanceOf(HTMLButtonElement, r.getByLabelText("Move A down")).disabled).toBe(false);
 
     const rowOrder = () =>
-      [...r.container.querySelectorAll("li input")].map((el) => (el as HTMLInputElement).value);
+      [...r.container.querySelectorAll("li input")].map(
+        (el) => instanceOf(HTMLInputElement, el).value,
+      );
 
     fireEvent.click(r.getByLabelText("Move B up"));
 
@@ -447,7 +459,11 @@ describe("FoldersOptions — reordering", () => {
     const remounted = renderFolders(fake.client);
     await waitFor(() => {
       const names = remounted.container.querySelectorAll("li input");
-      expect([...names].map((el) => (el as HTMLInputElement).value)).toEqual(["A", "B", "C"]);
+      expect([...names].map((el) => instanceOf(HTMLInputElement, el).value)).toEqual([
+        "A",
+        "B",
+        "C",
+      ]);
     });
   });
 });
@@ -460,7 +476,7 @@ describe("FoldersOptions — Folders are flat (ADR-0013 amendment)", () => {
 
     const lists = r.container.querySelectorAll("ul");
     expect(lists).toHaveLength(1);
-    const rows = lists[0]!.children;
+    const rows = present(lists[0]).children;
     expect(rows).toHaveLength(3);
     // A flat sequence: no row contains a nested list — there is no
     // move-into, and nothing here could render a depth.
@@ -475,7 +491,7 @@ describe("FoldersOptions — Folders are flat (ADR-0013 amendment)", () => {
     await waitFor(() => expect(r.getAllByText("Research")).toHaveLength(1));
 
     fireEvent.change(r.getByLabelText("New Folder name"), { target: { value: "Research" } });
-    fireEvent.click(r.getByText("Create").closest("button")!);
+    fireEvent.click(present(r.getByText("Create").closest("button")));
 
     await waitFor(() => expect(r.getAllByText("Research")).toHaveLength(2));
     expect(fake.folders().map((f) => f.name)).toEqual(["Research", "Research"]);
@@ -486,9 +502,9 @@ describe("FoldersOptions — deleting", () => {
   it("asks with a naming, counting confirmation; Cancel issues no request", async () => {
     const fake = fakeFoldersClient(["Research", "Other"]);
     const [research, other] = fake.folders();
-    fake.seedMembership(research!.folderId, "1"); // only in Research
-    fake.seedMembership(research!.folderId, "2");
-    fake.seedMembership(other!.folderId, "2"); // "2" is shared
+    fake.seedMembership(present(research).folderId, "1"); // only in Research
+    fake.seedMembership(present(research).folderId, "2");
+    fake.seedMembership(present(other).folderId, "2"); // "2" is shared
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByLabelText("Delete Research")).toBeTruthy());
@@ -502,7 +518,8 @@ describe("FoldersOptions — deleting", () => {
 
     fireEvent.click(r.getByText("Cancel"));
     expect(fake.calls.includes("deleteFolder")).toBe(false);
-    expect(fake.folders().find((f) => f.folderId === research!.folderId)!.deletedAt).toBeNull();
+    const researchId = present(research).folderId;
+    expect(present(fake.folders().find((f) => f.folderId === researchId)).deletedAt).toBeNull();
   });
 
   it("asks for nothing when the delete preview read fails — no confirmation, no request", async () => {
@@ -522,8 +539,8 @@ describe("FoldersOptions — deleting", () => {
     for (const disposition of ["keep-posts", "delete-orphaned-posts"] as const) {
       const fake = fakeFoldersClient(["A", "B"]);
       const [a, b] = fake.folders();
-      fake.seedMembership(a!.folderId, "shared-post");
-      fake.seedMembership(b!.folderId, "shared-post");
+      fake.seedMembership(present(a).folderId, "shared-post");
+      fake.seedMembership(present(b).folderId, "shared-post");
 
       const r = renderFolders(fake.client);
       await waitFor(() => expect(r.getByLabelText("Delete A")).toBeTruthy());
@@ -534,10 +551,13 @@ describe("FoldersOptions — deleting", () => {
       fireEvent.click(r.getByText(label));
 
       await waitFor(() =>
-        expect(fake.folders().find((f) => f.name === "A")!.deletedAt).not.toBeNull(),
+        expect(present(fake.folders().find((f) => f.name === "A")).deletedAt).not.toBeNull(),
       );
       // Still a single Saved Post, still held by B, whichever disposition ran.
-      expect(await fake.client.countFolderForDelete(b!.folderId)).toEqual({ count: 1, shared: 0 });
+      expect(await fake.client.countFolderForDelete(present(b).folderId)).toEqual({
+        count: 1,
+        shared: 0,
+      });
       r.unmount();
     }
   });
@@ -551,7 +571,7 @@ describe("FoldersOptions — writes the worker rejects", () => {
 
     fake.failWrites(true);
     fireEvent.change(r.getByLabelText("New Folder name"), { target: { value: "Design refs" } });
-    fireEvent.click(r.getByText("Create").closest("button")!);
+    fireEvent.click(present(r.getByText("Create").closest("button")));
 
     await waitFor(() => expect(r.getByRole("alert")).toBeTruthy());
     expect(r.queryByText("Design refs")).toBeNull();
@@ -564,24 +584,28 @@ describe("FoldersOptions — the default-Folder control's three states", () => {
     const fake = fakeFoldersClient(["Research", "Design refs"]);
     const [research] = fake.folders();
 
-    const nominated = renderFolders(fake.client, { defaultFolderId: research!.folderId });
+    const nominated = renderFolders(fake.client, { defaultFolderId: present(research).folderId });
     await waitFor(() =>
-      expect((nominated.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(
-        research!.folderId,
+      expect(instanceOf(HTMLSelectElement, nominated.getByLabelText("Default Folder")).value).toBe(
+        present(research).folderId,
       ),
     );
     nominated.unmount();
 
     const asking = renderFolders(fake.client, { defaultFolderId: ALWAYS_ASK });
     await waitFor(() =>
-      expect((asking.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(ALWAYS_ASK),
+      expect(instanceOf(HTMLSelectElement, asking.getByLabelText("Default Folder")).value).toBe(
+        ALWAYS_ASK,
+      ),
     );
     expect(asking.getByText(DEFAULT_FOLDER_ASK)).toBeTruthy();
     asking.unmount();
 
     const neverSet = renderFolders(fake.client, { defaultFolderId: undefined });
     await waitFor(() =>
-      expect((neverSet.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(""),
+      expect(instanceOf(HTMLSelectElement, neverSet.getByLabelText("Default Folder")).value).toBe(
+        "",
+      ),
     );
     expect(neverSet.getByText(/Not set yet — currently files into "Research"/)).toBeTruthy();
     neverSet.unmount();
@@ -589,7 +613,9 @@ describe("FoldersOptions — the default-Folder control's three states", () => {
     // A nomination naming a Folder since deleted presents identically to never-set.
     const dangling = renderFolders(fake.client, { defaultFolderId: "fld_deletedxxxxxxxxxxxx" });
     await waitFor(() =>
-      expect((dangling.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(""),
+      expect(instanceOf(HTMLSelectElement, dangling.getByLabelText("Default Folder")).value).toBe(
+        "",
+      ),
     );
     expect(dangling.getByText(/Not set yet — currently files into "Research"/)).toBeTruthy();
   });
@@ -608,9 +634,9 @@ describe("FoldersOptions — the default-Folder control's three states", () => {
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
 
     fireEvent.change(r.getByLabelText("Default Folder"), {
-      target: { value: research!.folderId },
+      target: { value: present(research).folderId },
     });
-    expect(r.onPatchDefault).toHaveBeenCalledWith(research!.folderId);
+    expect(r.onPatchDefault).toHaveBeenCalledWith(present(research).folderId);
 
     fireEvent.change(r.getByLabelText("Default Folder"), { target: { value: ALWAYS_ASK } });
     expect(r.onPatchDefault).toHaveBeenCalledWith(ALWAYS_ASK);
@@ -661,7 +687,7 @@ describe("FoldersOptions — late async work is dropped after unmount", () => {
     const client: FoldersClient = { ...fake.client, renameFolder: () => rename.promise };
     const r = renderFolders(client);
     await waitFor(() => expect(r.getByLabelText("Rename Research")).toBeTruthy());
-    const field = r.getByLabelText("Rename Research") as HTMLInputElement;
+    const field = instanceOf(HTMLInputElement, r.getByLabelText("Rename Research"));
     act(() => field.focus());
     fireEvent.change(field, { target: { value: "Design refs" } });
     await waitFor(() => expect(field.value).toBe("Design refs"));
@@ -677,7 +703,7 @@ describe("FoldersOptions — late async work is dropped after unmount", () => {
 
   it("drops a row's count read that resolves after unmount", async () => {
     const fake = fakeFoldersClient(["Research"]);
-    const folderId = fake.folders()[0]!.folderId;
+    const folderId = present(fake.folders()[0]).folderId;
     const count = deferred<Record<string, number>>();
     let countCalls = 0;
     const client: FoldersClient = {
@@ -719,7 +745,7 @@ describe("FoldersOptions — account-free replica sync (#86)", () => {
     fake.setSyncNowImpl(async () => {
       await sync.promise;
       fake.seedSavedPost(post());
-      fake.seedMembership(folder!.folderId, "2082");
+      fake.seedMembership(present(folder).folderId, "2082");
       return CURRENT_STATUS;
     });
 
@@ -743,14 +769,14 @@ describe("FoldersOptions — account-free replica sync (#86)", () => {
     const r = renderFolders(fake.client);
     await waitFor(() => {
       expect(fake.calls.filter((call) => call === "syncNow")).toHaveLength(1);
-      expect(r.getByText(FOLDERS_SYNC_NOW).closest("button")!.disabled).toBe(false);
+      expect(present(r.getByText(FOLDERS_SYNC_NOW).closest("button")).disabled).toBe(false);
     });
 
     const sync = deferred<void>();
     fake.setSyncNowImpl(async () => {
       await sync.promise;
       fake.seedSavedPost(post());
-      fake.seedMembership(folder!.folderId, "2082");
+      fake.seedMembership(present(folder).folderId, "2082");
       return CURRENT_STATUS;
     });
 
@@ -772,15 +798,15 @@ describe("FoldersOptions — account-free replica sync (#86)", () => {
     const r = renderFolders(fake.client);
     await waitFor(() => {
       expect(fake.calls.filter((call) => call === "syncNow")).toHaveLength(1);
-      expect(r.getByText(FOLDERS_SYNC_NOW).closest("button")!.disabled).toBe(false);
+      expect(present(r.getByText(FOLDERS_SYNC_NOW).closest("button")).disabled).toBe(false);
     });
 
     fake.setSyncNowImpl(async () => {
       fake.seedSavedPost(post());
-      fake.seedMembership(folder!.folderId, "2082");
+      fake.seedMembership(present(folder).folderId, "2082");
       return CURRENT_STATUS;
     });
-    fireEvent.click(r.getByText(FOLDERS_SYNC_NOW).closest("button")!);
+    fireEvent.click(present(r.getByText(FOLDERS_SYNC_NOW).closest("button")));
 
     await waitFor(() => expect(r.getByText(/1 saved post total, across 1 Folder/)).toBeTruthy());
     expect(fake.calls.filter((call) => call === "syncNow")).toHaveLength(2);
@@ -819,10 +845,10 @@ describe("FoldersOptions — account-free replica sync (#86)", () => {
       return CURRENT_STATUS;
     });
 
-    const r = renderFolders(fake.client, { defaultFolderId: research!.folderId });
+    const r = renderFolders(fake.client, { defaultFolderId: present(research).folderId });
     await waitFor(() =>
-      expect((r.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(
-        research!.folderId,
+      expect(instanceOf(HTMLSelectElement, r.getByLabelText("Default Folder")).value).toBe(
+        present(research).folderId,
       ),
     );
 
@@ -831,7 +857,7 @@ describe("FoldersOptions — account-free replica sync (#86)", () => {
       await Promise.resolve();
     });
     await waitFor(() =>
-      expect((r.getByLabelText("Default Folder") as HTMLSelectElement).value).toBe(""),
+      expect(instanceOf(HTMLSelectElement, r.getByLabelText("Default Folder")).value).toBe(""),
     );
     expect(r.onPatchDefault).not.toHaveBeenCalled();
   });
@@ -845,8 +871,8 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
     fake.seedSavedPost(
       post({ statusId: "2083", text: "second post", author: { screenName: "bob" } }),
     );
-    fake.seedMembership(folder!.folderId, "2082");
-    fake.seedMembership(folder!.folderId, "2083");
+    fake.seedMembership(present(folder).folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2083");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -882,7 +908,7 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
     fake.failReadFolderPage(false);
     fake.seedSavedPost(post());
     const [folder] = fake.folders();
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
     fireEvent.click(r.getByText("Retry"));
     await waitFor(() => expect(r.getByText("hello folders")).toBeTruthy());
   });
@@ -891,7 +917,7 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
     const fake = fakeFoldersClient(["Research"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -931,9 +957,9 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
         text: "unknown saved post",
       }),
     );
-    fake.seedMembership(folder!.folderId, "threads-2084");
-    fake.seedMembership(folder!.folderId, "instagram-2085");
-    fake.seedMembership(folder!.folderId, "unknown-2086");
+    fake.seedMembership(present(folder).folderId, "threads-2084");
+    fake.seedMembership(present(folder).folderId, "instagram-2085");
+    fake.seedMembership(present(folder).folderId, "unknown-2086");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -953,7 +979,7 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
     const fake = fakeFoldersClient(["Research", "Design refs"]);
     const [research] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(research!.folderId, "2082");
+    fake.seedMembership(present(research).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -970,8 +996,8 @@ describe("FoldersOptions — Folder contents browser (#82)", () => {
     const fake = fakeFoldersClient(["Research", "Design refs"]);
     const [research, design] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(research!.folderId, "2082");
-    fake.seedMembership(design!.folderId, "2082");
+    fake.seedMembership(present(research).folderId, "2082");
+    fake.seedMembership(present(design).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -994,7 +1020,7 @@ describe("FoldersOptions — Folder contents paging (#83)", () => {
     for (let i = 0; i < 26; i++) {
       const id = `p${i}`;
       fake.seedSavedPost(post({ statusId: id, text: `post ${i}` }));
-      fake.seedMembership(folder!.folderId, id);
+      fake.seedMembership(present(folder).folderId, id);
     }
 
     const r = renderFolders(fake.client);
@@ -1017,7 +1043,7 @@ describe("FoldersOptions — Folder contents paging (#83)", () => {
     const fake = fakeFoldersClient(["Research"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1031,7 +1057,7 @@ describe("FoldersOptions — Folder contents paging (#83)", () => {
     const fake = fakeFoldersClient(["Research", "Design refs"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1048,7 +1074,7 @@ describe("FoldersOptions — Folder contents paging (#83)", () => {
     const fake = fakeFoldersClient(["Research"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1063,7 +1089,7 @@ describe("FoldersOptions — Folder contents paging (#83)", () => {
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
 
     fake.seedSavedPost(post({ statusId: "3000", text: "new arrival" }));
-    fake.seedMembership(folder!.folderId, "3000");
+    fake.seedMembership(present(folder).folderId, "3000");
 
     fireEvent.click(r.getByLabelText("Browse Research"));
     await waitFor(() => expect(r.getByText("new arrival")).toBeTruthy());
@@ -1080,7 +1106,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
         media: [{ kind: "photo", url: "https://pbs.twimg.com/media/abc123.jpg" }],
       }),
     );
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1090,7 +1116,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
 
     const img = r.container.querySelector("img");
     expect(img).toBeTruthy();
-    expect(img!.getAttribute("src")).toBe("https://pbs.twimg.com/media/abc123.jpg");
+    expect(present(img).getAttribute("src")).toBe("https://pbs.twimg.com/media/abc123.jpg");
   });
 
   it("renders every photo of a multi-photo post", async () => {
@@ -1105,7 +1131,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
         ],
       }),
     );
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1129,7 +1155,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
         media: [{ kind: "video", url: "https://pbs.twimg.com/ext_tw_video_thumb/poster.jpg" }],
       }),
     );
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1138,7 +1164,9 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
     await waitFor(() => expect(r.getByText("hello folders")).toBeTruthy());
 
     const img = r.container.querySelector("img");
-    expect(img!.getAttribute("src")).toBe("https://pbs.twimg.com/ext_tw_video_thumb/poster.jpg");
+    expect(present(img).getAttribute("src")).toBe(
+      "https://pbs.twimg.com/ext_tw_video_thumb/poster.jpg",
+    );
     expect(r.getByLabelText("Video")).toBeTruthy();
   });
 
@@ -1161,7 +1189,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
         ],
       }),
     );
-    fake.seedMembership(folder!.folderId, "threads:Clegacy");
+    fake.seedMembership(present(folder).folderId, "threads:Clegacy");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1180,7 +1208,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
     const fake = fakeFoldersClient(["Research"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post({ media: [{ kind: "photo" }] }));
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());
@@ -1195,7 +1223,7 @@ describe("FoldersOptions — Saved Post rows look like X posts with media", () =
     const fake = fakeFoldersClient(["Research"]);
     const [folder] = fake.folders();
     fake.seedSavedPost(post());
-    fake.seedMembership(folder!.folderId, "2082");
+    fake.seedMembership(present(folder).folderId, "2082");
 
     const r = renderFolders(fake.client);
     await waitFor(() => expect(r.getByText("Research")).toBeTruthy());

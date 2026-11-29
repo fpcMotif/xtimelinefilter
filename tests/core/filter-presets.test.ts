@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createFilterStore } from "@/core/filter-store";
+import { present } from "@/core/narrow";
 import type { StorageLike } from "@/core/settings";
 
 /** In-memory storage double with shared backing, so two stores round-trip deterministically. */
@@ -35,10 +36,10 @@ describe("filter-store presets", () => {
 
     const [preset] = a.state.value.presets;
     expect(preset).toBeDefined();
-    expect(preset!.id).toBe(id);
-    expect(preset!.name).toBe("Reading");
-    expect(preset!.criteria).toEqual({ "kind:video": "only" });
-    expect(preset!.onlyMyLanguages).toBe(true);
+    expect(present(preset).id).toBe(id);
+    expect(present(preset).name).toBe("Reading");
+    expect(present(preset).criteria).toEqual({ "kind:video": "only" });
+    expect(present(preset).onlyMyLanguages).toBe(true);
 
     // Clear the active selection, then re-apply the preset.
     a.setMode("kind:video", "off");
@@ -54,8 +55,8 @@ describe("filter-store presets", () => {
     const b = createFilterStore({ storage, navLanguages: ["fr"] });
     await b.load();
     expect(b.state.value.presets).toHaveLength(1);
-    expect(b.state.value.presets[0]!.name).toBe("Reading");
-    expect(b.state.value.presets[0]!.criteria).toEqual({ "kind:video": "only" });
+    expect(present(b.state.value.presets[0]).name).toBe("Reading");
+    expect(present(b.state.value.presets[0]).criteria).toEqual({ "kind:video": "only" });
   });
 
   it("renames a preset, changing only its name", () => {
@@ -65,9 +66,9 @@ describe("filter-store presets", () => {
 
     s.renamePreset(id, "Focus");
     const [preset] = s.state.value.presets;
-    expect(preset!.id).toBe(id);
-    expect(preset!.name).toBe("Focus");
-    expect(preset!.criteria).toEqual({ "kind:photo": "hide" });
+    expect(present(preset).id).toBe(id);
+    expect(present(preset).name).toBe("Focus");
+    expect(present(preset).criteria).toEqual({ "kind:photo": "hide" });
   });
 
   it("deletes a preset", () => {
@@ -87,7 +88,7 @@ describe("filter-store presets", () => {
     const id = s.savePreset("Reading");
 
     const [preset] = s.state.value.presets;
-    expect(preset!.myLanguages).toEqual(["ja", "en"]);
+    expect(present(preset).myLanguages).toEqual(["ja", "en"]);
 
     // Now set linkRules and a different selection, then apply the preset.
     s.setLinkRules([{ host: "lemmy.world", dest: "reddit" }]);
@@ -126,7 +127,7 @@ describe("filter-store presets", () => {
     s.setMode("kind:video", "only");
     const id = s.savePreset("Clean");
     // A preset is a selection snapshot — it must not capture the display pref.
-    expect("compactHidden" in s.state.value.presets[0]!).toBe(false);
+    expect("compactHidden" in present(s.state.value.presets[0])).toBe(false);
 
     s.setMode("kind:video", "off");
     s.applyPreset(id);

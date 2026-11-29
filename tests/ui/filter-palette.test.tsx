@@ -4,6 +4,7 @@ import { fireEvent, render, waitFor } from "@testing-library/preact";
 import { useState } from "preact/hooks";
 
 import { createFilterStore, type FilterStore } from "@/core/filter-store";
+import { present, instanceOf } from "@/core/narrow";
 import { FilterPalette } from "@/ui/filter-palette";
 import { UI_LAYER } from "@/ui/layers";
 
@@ -26,7 +27,7 @@ function setup(
       conduct={opts.conduct}
     />,
   );
-  const input = () => r.getByRole("combobox") as HTMLInputElement;
+  const input = () => instanceOf(HTMLInputElement, r.getByRole("combobox"));
   const type = (value: string) => fireEvent.input(input(), { target: { value } });
   const options = () => r.queryAllByRole("option");
   const labels = () => options().map((o) => o.textContent?.trim());
@@ -41,7 +42,7 @@ describe("FilterPalette", () => {
 
   it("uses the modal layer", () => {
     const { r } = setup();
-    const scrim = r.getByRole("presentation") as HTMLElement;
+    const scrim = instanceOf(HTMLElement, r.getByRole("presentation"));
     expect(Number(scrim.style.zIndex)).toBe(UI_LAYER.modal);
   });
 
@@ -60,7 +61,7 @@ describe("FilterPalette", () => {
     const { store, type, labels, options } = setup();
     type("vid");
     expect(labels()).toContain("Only · video");
-    const target = options().find((o) => o.textContent?.includes("Only · video"))!;
+    const target = present(options().find((o) => o.textContent?.includes("Only · video")));
     fireEvent.click(target);
     expect(store.state.value.criteria["kind:video"]).toBe("only");
   });
@@ -69,7 +70,7 @@ describe("FilterPalette", () => {
     const conduct = vi.fn(); // no-op wall
     const { store, type, options } = setup({ conduct });
     type("vid");
-    fireEvent.click(options().find((o) => o.textContent?.includes("Only · video"))!);
+    fireEvent.click(present(options().find((o) => o.textContent?.includes("Only · video"))));
     expect(conduct).toHaveBeenCalledTimes(1);
     expect(store.state.value.criteria["kind:video"]).toBeUndefined();
   });
@@ -81,10 +82,10 @@ describe("FilterPalette", () => {
         s.savePreset("Reading");
       },
     });
-    const presetId = store.state.value.presets[0]!.id;
+    const presetId = present(store.state.value.presets[0]).id;
     vi.spyOn(store, "applyPreset").mockImplementation(applyPreset);
     type("read");
-    const target = options().find((o) => o.textContent?.includes("Reading"))!;
+    const target = present(options().find((o) => o.textContent?.includes("Reading")));
     expect(target).toBeTruthy();
     fireEvent.click(target);
     expect(applyPreset).toHaveBeenCalledWith(presetId);
@@ -94,7 +95,7 @@ describe("FilterPalette", () => {
     const { store, type, options } = setup();
     expect(store.state.value.enabled).toBe(true);
     type("show all");
-    const target = options().find((o) => o.textContent?.includes("Show all hidden"))!;
+    const target = present(options().find((o) => o.textContent?.includes("Show all hidden")));
     expect(target).toBeTruthy();
     fireEvent.click(target);
     expect(store.revealed.value).toBe(true);
@@ -106,7 +107,9 @@ describe("FilterPalette", () => {
       prepare: (s) => s.setRevealed(true),
     });
     type("hide all");
-    const target = options().find((o) => o.textContent?.includes("Hide all (resume filtering)"))!;
+    const target = present(
+      options().find((o) => o.textContent?.includes("Hide all (resume filtering)")),
+    );
     expect(target).toBeTruthy();
     fireEvent.click(target);
     expect(store.revealed.value).toBe(false);
@@ -116,7 +119,7 @@ describe("FilterPalette", () => {
   it("stays open after applying an item for rapid multi-toggle", () => {
     const { store, type, options, input } = setup();
     type("vid");
-    fireEvent.click(options().find((o) => o.textContent?.includes("Only · video"))!);
+    fireEvent.click(present(options().find((o) => o.textContent?.includes("Only · video"))));
     expect(input()).toBeTruthy();
     expect(store.state.value.criteria["kind:video"]).toBe("only");
   });
@@ -174,7 +177,7 @@ describe("FilterPalette", () => {
   it("highlights an option on mouse enter, and selecting it acts on that row", () => {
     const { store, type, options } = setup();
     type("video"); // matches both "Only · video" and "Hide · video"
-    const hide = options().find((o) => o.textContent?.includes("Hide · video"))!;
+    const hide = present(options().find((o) => o.textContent?.includes("Hide · video")));
     fireEvent.mouseEnter(hide);
     expect(hide.getAttribute("aria-selected")).toBe("true");
     fireEvent.click(hide);
@@ -206,7 +209,9 @@ describe("FilterPalette", () => {
   it("keeps pointer down focus-only but accepts click option activation", () => {
     const { store, type, options } = setup();
     type("video");
-    const target = options().find((option) => option.textContent?.includes("Only · video"))!;
+    const target = present(
+      options().find((option) => option.textContent?.includes("Only · video")),
+    );
     fireEvent.mouseDown(target);
     expect(store.state.value.criteria["kind:video"]).toBeUndefined();
 
@@ -217,7 +222,9 @@ describe("FilterPalette", () => {
   it("accepts Enter and Space on an option, but leaves other option keys alone", () => {
     const { store, type, options } = setup();
     type("video");
-    const target = options().find((option) => option.textContent?.includes("Only · video"))!;
+    const target = present(
+      options().find((option) => option.textContent?.includes("Only · video")),
+    );
     const pageKeydown = vi.fn();
     document.addEventListener("keydown", pageKeydown);
     try {
@@ -299,7 +306,7 @@ describe("FilterPalette", () => {
     }
 
     render(<ControlledPalette />, { container: mount });
-    const input = shadow.querySelector<HTMLInputElement>("input")!;
+    const input = present(shadow.querySelector<HTMLInputElement>("input"));
     expect(shadow.activeElement).toBe(input);
 
     const tab = new KeyboardEvent("keydown", {

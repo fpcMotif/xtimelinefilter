@@ -101,7 +101,7 @@ export const folderContentsOpenOriginal = (
       return "Open on Threads";
     case "instagram":
       return "Open on Instagram";
-    default:
+    case null:
       return "Open original post";
   }
 };

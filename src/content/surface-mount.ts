@@ -1,7 +1,4 @@
-import { createElement, render, type VNode } from "preact";
-
-/** Props vary per surface, so the registry stores loosely-typed trees. */
-type AnyVNode = VNode<any>;
+import { createElement, render, type ComponentChild } from "preact";
 
 import type { FilterStore } from "@/core/filter-store";
 import type { LassoSettings, SettingsStore } from "@/core/settings";
@@ -43,7 +40,7 @@ interface SurfaceDef {
   /** Returns true when this surface should be mounted under the current settings. */
   enabled: (s: LassoSettings) => boolean;
   /** Build the Preact tree to render into the surface's own mount node. */
-  view: (deps: SurfaceMountDeps, s: LassoSettings) => AnyVNode;
+  view: (deps: SurfaceMountDeps, s: LassoSettings) => ComponentChild;
 }
 
 /**
@@ -68,7 +65,7 @@ export function mountFilterSurfaces(deps: SurfaceMountDeps): SurfaceManager {
     }
   }
 
-  const registry: Record<string, SurfaceDef> = {
+  const registry: { pill: SurfaceDef; palette: SurfaceDef } = {
     pill: {
       enabled: (s) => s.surfaces.pill,
       view: (d, s) =>
@@ -130,8 +127,8 @@ export function mountFilterSurfaces(deps: SurfaceMountDeps): SurfaceManager {
     const s = current;
     const show = !!s && deps.inScope();
 
-    if (!(show && s && registry.palette!.enabled(s))) paletteOpen = false;
-    if (!(show && s && registry.pill!.enabled(s))) pillOpen = false;
+    if (!(show && s && registry.palette.enabled(s))) paletteOpen = false;
+    if (!(show && s && registry.pill.enabled(s))) pillOpen = false;
 
     for (const [key, def] of Object.entries(registry)) {
       if (show && s && def.enabled(s)) render(def.view(deps, s), mountNode(key));

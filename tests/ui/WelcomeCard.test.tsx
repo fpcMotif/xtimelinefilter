@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "bun:test";
 
 import { fireEvent, render } from "@testing-library/preact";
 
+import { instanceOf } from "@/core/narrow";
 import { UI_LAYER } from "@/ui/layers";
 import { WelcomeCard } from "@/ui/WelcomeCard";
 
@@ -24,7 +25,7 @@ describe("WelcomeCard — three gestures, one CTA, one trust fact (story beat 3)
 
   it("owns the modal layer", () => {
     const { getByRole } = render(<WelcomeCard onTrySelectMode={() => {}} onSkip={() => {}} />);
-    const backdrop = getByRole("dialog").parentElement as HTMLElement;
+    const backdrop = instanceOf(HTMLElement, getByRole("dialog").parentElement);
     expect(Number(backdrop.style.zIndex)).toBe(UI_LAYER.modal);
   });
 

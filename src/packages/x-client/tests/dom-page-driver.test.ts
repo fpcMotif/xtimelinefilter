@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { instanceOf, present } from "@/core/narrow";
 import { DomXListApi } from "@/packages/x-client/dom-api";
 import {
   createDomPageDriver,
@@ -15,7 +16,17 @@ const SYNTHETIC_EVENT_FLAG = "__testSyntheticEscape";
 async function expectUnknownFailure(action: Promise<unknown>, message: RegExp): Promise<void> {
   const failure = await action.catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(XApiError);
-  expect(failure).toMatchObject({ kind: "unknown", message: expect.stringMatching(message) });
+  expect(failure).toMatchObject({ kind: "unknown" });
+  expect(failure instanceof Error ? failure.message : "").toMatch(message);
+}
+
+function markSynthetic(event: Event): void {
+  Reflect.set(event, SYNTHETIC_EVENT_FLAG, true);
+}
+
+function isSynthetic(event: Event): boolean {
+  const flag: unknown = Reflect.get(event, SYNTHETIC_EVENT_FLAG);
+  return flag === true;
 }
 
 /**
@@ -33,7 +44,7 @@ function setupSyntheticX(doc: Document): void {
       <button data-testid="caret" aria-label="More"></button>
     </article>`;
 
-  const caret = doc.querySelector('[data-testid="caret"]') as HTMLElement;
+  const caret = instanceOf(HTMLElement, doc.querySelector('[data-testid="caret"]'));
   caret.addEventListener("click", () => {
     const menu = doc.createElement("div");
     menu.setAttribute("role", "menu");
@@ -41,9 +52,12 @@ function setupSyntheticX(doc: Document): void {
       <div role="menuitem">Follow @jack</div>
       <div role="menuitem">Add/remove @jack from Lists</div>`;
     doc.body.appendChild(menu);
-    const item = [...menu.querySelectorAll('[role="menuitem"]')].find((el) =>
-      /lists/i.test(el.textContent ?? ""),
-    ) as HTMLElement;
+    const item = instanceOf(
+      HTMLElement,
+      [...menu.querySelectorAll('[role="menuitem"]')].find((el) =>
+        /lists/i.test(el.textContent ?? ""),
+      ),
+    );
     item.addEventListener("click", () => {
       const dialog = doc.createElement("div");
       dialog.setAttribute("role", "dialog");
@@ -53,15 +67,16 @@ function setupSyntheticX(doc: Document): void {
         <button data-testid="confirmationSheetConfirm">Save</button>`;
       for (const row of dialog.querySelectorAll('[role="menuitem"]')) {
         row.addEventListener("click", () => {
-          const box = row.querySelector('[role="checkbox"]') as HTMLElement;
+          const box = instanceOf(HTMLElement, row.querySelector('[role="checkbox"]'));
           box.setAttribute(
             "aria-checked",
             box.getAttribute("aria-checked") === "true" ? "false" : "true",
           );
         });
       }
-      (
-        dialog.querySelector('[data-testid="confirmationSheetConfirm"]') as HTMLElement
+      instanceOf(
+        HTMLElement,
+        dialog.querySelector('[data-testid="confirmationSheetConfirm"]'),
       ).addEventListener("click", () => dialog.remove());
       doc.body.appendChild(dialog);
     });
@@ -79,7 +94,7 @@ const findAuthorCaret =
     screenName.toLowerCase() === "jack" ? doc.querySelector('[data-testid="caret"]') : null;
 const dispatchSyntheticEscape = (target: Document | Element): void => {
   const event = new KeyboardEvent("keydown", { bubbles: true, key: "Escape" });
-  (event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG] = true;
+  markSynthetic(event);
   target.dispatchEvent(event);
 };
 const driver = (overrides: Partial<DomPageDriverOptions> = {}) => {
@@ -121,7 +136,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
   it("does not escape unrelated UI after English or no-caret failures", async () => {
     let escapes = 0;
     document.addEventListener("keydown", (event) => {
-      if ((event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]) escapes++;
+      if (isSynthetic(event)) escapes++;
     });
 
     setupSyntheticX(document);
@@ -156,18 +171,12 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     let documentEscapes = 0;
     let bodyEscapes = 0;
     const onDocumentEscape = (event: Event) => {
-      if (
-        event.type === "keydown" &&
-        (event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]
-      ) {
+      if (event.type === "keydown" && isSynthetic(event)) {
         documentEscapes++;
       }
     };
     const onBodyEscape = (event: Event) => {
-      if (
-        event.type === "keydown" &&
-        (event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]
-      ) {
+      if (event.type === "keydown" && isSynthetic(event)) {
         bodyEscapes++;
       }
     };
@@ -177,19 +186,22 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     const staleMenu = document.createElement("div");
     staleMenu.setAttribute("role", "menu");
     staleMenu.innerHTML = `<div role="menuitem">Add/remove @other from Lists</div>`;
-    (staleMenu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-      staleMenuItemClicks++;
-    });
+    instanceOf(HTMLElement, staleMenu.querySelector('[role="menuitem"]')).addEventListener(
+      "click",
+      () => {
+        staleMenuItemClicks++;
+      },
+    );
 
     const staleDialog = document.createElement("div");
     staleDialog.setAttribute("role", "dialog");
     staleDialog.innerHTML =
       `<div role="menuitem"><span>Research</span>` +
       `<div role="checkbox" aria-checked="false"></div></div>`;
-    const staleRow = staleDialog.querySelector('[role="menuitem"]') as HTMLElement;
+    const staleRow = instanceOf(HTMLElement, staleDialog.querySelector('[role="menuitem"]'));
     staleRow.addEventListener("click", () => {
       staleRowToggles++;
-      const box = staleRow.querySelector('[role="checkbox"]') as HTMLElement;
+      const box = instanceOf(HTMLElement, staleRow.querySelector('[role="checkbox"]'));
       box.setAttribute("aria-checked", "true");
     });
     document.body.append(staleMenu, staleDialog);
@@ -200,7 +212,10 @@ describe("createDomPageDriver (synthetic x.com)", () => {
       await d.toggleList(RESEARCH);
 
       const dialogs = [...document.querySelectorAll('[role="dialog"]')];
-      const targetDialog = dialogs.find((dialog) => dialog !== staleDialog) as HTMLElement;
+      const targetDialog = instanceOf(
+        HTMLElement,
+        dialogs.find((dialog) => dialog !== staleDialog),
+      );
       expect(targetDialog).toBeTruthy();
       expect(targetDialog.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe(
         "true",
@@ -223,7 +238,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     const d = driver();
     let escapes = 0;
     document.addEventListener("keydown", (event) => {
-      if ((event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]) escapes++;
+      if (isSynthetic(event)) escapes++;
     });
     await d.openListsDialog({ screenName: "jack" });
     expect(await d.isChecked(RESEARCH)).toBe(false);
@@ -239,7 +254,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.insertAdjacentHTML(
       "afterbegin",
       `<div role="menuitem"><span>Native</span><input type="checkbox" checked></div>`,
@@ -247,7 +262,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     const native = list("Native");
 
     expect(await d.isChecked(native)).toBe(true);
-    (dialog.querySelector('input[type="checkbox"]') as HTMLInputElement).checked = false;
+    instanceOf(HTMLInputElement, dialog.querySelector('input[type="checkbox"]')).checked = false;
     expect(await d.isChecked(native)).toBe(false);
   });
 
@@ -255,11 +270,14 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.insertAdjacentHTML("beforeend", `<div role="menuitem">No checkbox</div>`);
-    const row = [...dialog.querySelectorAll('[role="menuitem"]')].find(
-      (candidate) => candidate.textContent === "No checkbox",
-    ) as HTMLElement;
+    const row = instanceOf(
+      HTMLElement,
+      [...dialog.querySelectorAll('[role="menuitem"]')].find(
+        (candidate) => candidate.textContent === "No checkbox",
+      ),
+    );
     let clicks = 0;
     row.addEventListener("click", () => clicks++);
 
@@ -279,7 +297,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.insertAdjacentHTML(
       "afterbegin",
       `<div role="menuitem"><span>Research notes</span><div role="checkbox" aria-checked="true"></div></div>`,
@@ -295,7 +313,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `
       <div role="menuitem" data-list-id="1"><span>Research</span></div>
       <div role="menuitem" data-list-id="2"><span>Research</span></div>`;
@@ -315,7 +333,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `
       <div role="menuitem"><a href="/i/lists/1">Research</a><div role="checkbox" aria-checked="false"></div></div>
       <div role="menuitem"><a href="https://x.com/i/lists/2">Research</a><div role="checkbox" aria-checked="true"></div></div>`;
@@ -327,7 +345,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `
       <div role="menuitem"><a href="/jack">Research</a><div role="checkbox" aria-checked="true"></div></div>`;
 
@@ -341,7 +359,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `
       <div role="menuitem"><span>Research</span></div>
       <div role="menuitem"><span>Research</span></div>`;
@@ -354,7 +372,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `
       <div role="menuitem" data-list-id="1"><span>Research</span></div>
       <div role="menuitem" data-list-id="1"><span>Research copy</span></div>`;
@@ -367,7 +385,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.innerHTML = `<div role="menuitem" data-list-id="2"><span>Research</span></div>`;
 
     await expectUnknownFailure(d.isChecked(RESEARCH), /not found/);
@@ -378,14 +396,14 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
     document.querySelector('[data-testid="confirmationSheetConfirm"]')?.remove();
-    let closingEvent: KeyboardEvent | null = null;
+    const closingEvents: KeyboardEvent[] = [];
     document.body.addEventListener("keydown", (e) => {
-      if ((e as KeyboardEvent).key === "Escape") closingEvent = e as KeyboardEvent;
+      if (instanceOf(KeyboardEvent, e).key === "Escape") closingEvents.push(e);
     });
     await expect(d.commit()).resolves.toBe("immediate");
     await d.close();
-    expect(closingEvent).not.toBeNull();
-    expect((closingEvent as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]).toBe(true);
+    expect(closingEvents.at(-1)).toBeDefined();
+    expect(isSynthetic(present(closingEvents.at(-1)))).toBe(true);
   });
 
   it("commits through an exact Done button fallback", async () => {
@@ -393,7 +411,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
     document.querySelector('[data-testid="confirmationSheetConfirm"]')?.remove();
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     const done = document.createElement("button");
     done.textContent = "Done";
     let clicks = 0;
@@ -412,7 +430,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.querySelector('[data-testid="confirmationSheetConfirm"]')?.remove();
 
     const stale = document.createElement("button");
@@ -443,7 +461,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.querySelector('[data-testid="confirmationSheetConfirm"]')?.remove();
 
     const done = document.createElement("button");
@@ -491,8 +509,11 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver({ timeoutMs: 5 });
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-    const save = dialog.querySelector('[data-testid="confirmationSheetConfirm"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
+    const save = instanceOf(
+      HTMLElement,
+      dialog.querySelector('[data-testid="confirmationSheetConfirm"]'),
+    );
     save.replaceWith(save.cloneNode(true));
 
     const failure = await d.commit().catch((error: unknown) => error);
@@ -521,7 +542,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
     setupSyntheticX(document);
     const d = driver();
     await d.openListsDialog({ screenName: "jack" });
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     dialog.querySelector('[data-testid="confirmationSheetConfirm"]')?.remove();
     dialog.insertAdjacentHTML("beforeend", `<div role="menuitem"><button>Apply</button></div>`);
     await expect(d.commit()).resolves.toBe("immediate");
@@ -542,16 +563,19 @@ describe("createDomPageDriver (synthetic x.com)", () => {
         <div data-testid="User-Name"><a href="/jack/status/1"><time>1h</time></a></div>
         <button data-testid="caret"></button>
       </article>`;
-    const caret = document.querySelectorAll('[data-testid="caret"]')[1] as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelectorAll('[data-testid="caret"]')[1]);
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Add/remove @jack from Lists</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        const dialog = document.createElement("div");
-        dialog.setAttribute("role", "dialog");
-        document.body.appendChild(dialog);
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          const dialog = document.createElement("div");
+          dialog.setAttribute("role", "dialog");
+          document.body.appendChild(dialog);
+        },
+      );
       document.body.appendChild(menu);
     });
     const d = driver({
@@ -654,7 +678,7 @@ describe("createDomPageDriver (synthetic x.com)", () => {
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Follow @jack</div>`;
       menu.addEventListener("keydown", (event) => {
-        if ((event as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]) escapes++;
+        if (isSynthetic(event)) escapes++;
       });
       document.body.appendChild(menu);
     });
@@ -678,9 +702,12 @@ describe("createDomPageDriver (synthetic x.com)", () => {
       menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Add/remove @jack from Lists</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        listClicks++;
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          listClicks++;
+        },
+      );
       document.body.appendChild(menu);
     });
     const d = driver({
@@ -706,17 +733,20 @@ describe("createDomPageDriver (synthetic x.com)", () => {
         const menu = document.createElement("div");
         menu.setAttribute("role", "menu");
         menu.innerHTML = `<div role="menuitem">Add/remove @jack from Lists</div>`;
-        (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-          queueMicrotask(() => document.body.appendChild(document.createElement("span")));
-          queueMicrotask(() => {
-            const dialog = document.createElement("div");
-            dialog.setAttribute("role", "dialog");
-            dialog.innerHTML =
-              `<div role="menuitem">Research` +
-              `<div role="checkbox" aria-checked="false"></div></div>`;
-            document.body.appendChild(dialog);
-          });
-        });
+        instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+          "click",
+          () => {
+            queueMicrotask(() => document.body.appendChild(document.createElement("span")));
+            queueMicrotask(() => {
+              const dialog = document.createElement("div");
+              dialog.setAttribute("role", "dialog");
+              dialog.innerHTML =
+                `<div role="menuitem">Research` +
+                `<div role="checkbox" aria-checked="false"></div></div>`;
+              document.body.appendChild(dialog);
+            });
+          },
+        );
         document.body.appendChild(menu);
       });
     });
@@ -733,8 +763,8 @@ describe("createDomPageDriver (synthetic x.com)", () => {
       </article>
       <div role="menu"><div role="menuitem">Old menu</div></div>
       <div role="dialog"><div role="menuitem">Old dialog</div></div>`;
-    const menu = document.querySelector('[role="menu"]') as HTMLElement;
-    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    const menu = instanceOf(HTMLElement, document.querySelector('[role="menu"]'));
+    const dialog = instanceOf(HTMLElement, document.querySelector('[role="dialog"]'));
     document.querySelector('[data-testid="caret"]')?.addEventListener("click", () => {
       menu.innerHTML = `<div role="menuitem">Add/remove @jack from Lists</div>`;
       menu.querySelector('[role="menuitem"]')?.addEventListener("click", () => {

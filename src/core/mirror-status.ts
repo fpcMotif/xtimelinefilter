@@ -1,3 +1,4 @@
+import { isRecord } from "@/core/is-record";
 import { requestMirrorStatus } from "@/core/protocol";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 import { watchStorageKey } from "@/core/storage-sync";
@@ -19,8 +20,8 @@ export interface MirrorStatus {
 
 /** Parse a storage.local value into a MirrorStatus; anything malformed ⇒ null. */
 export function parseMirrorStatus(raw: unknown): MirrorStatus | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const { ok, at, configId } = raw as Record<string, unknown>;
+  if (!isRecord(raw)) return null;
+  const { ok, at, configId } = raw;
   if (
     typeof ok !== "boolean" ||
     typeof at !== "number" ||

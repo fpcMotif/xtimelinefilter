@@ -12,28 +12,33 @@ import { capture, freshStore, inertStore } from "./fixtures";
  * file pins what is true of ANY implementation, including the inert one.
  */
 
+function field(x: unknown, key: string): unknown {
+  return typeof x === "object" && x !== null ? Reflect.get(x, key) : undefined;
+}
+
 function isFolder(x: unknown): x is Folder {
-  const f = x as Folder;
+  const folderId = field(x, "folderId");
+  const deletedAt = field(x, "deletedAt");
   return (
-    typeof f?.folderId === "string" &&
-    FOLDER_ID_RE.test(f.folderId) &&
-    typeof f?.name === "string" &&
-    typeof f?.sortIndex === "number" &&
-    typeof f?.createdAt === "number" &&
-    typeof f?.updatedAt === "number" &&
-    (f.deletedAt === null || typeof f.deletedAt === "number")
+    typeof folderId === "string" &&
+    FOLDER_ID_RE.test(folderId) &&
+    typeof field(x, "name") === "string" &&
+    typeof field(x, "sortIndex") === "number" &&
+    typeof field(x, "createdAt") === "number" &&
+    typeof field(x, "updatedAt") === "number" &&
+    (deletedAt === null || typeof deletedAt === "number")
   );
 }
 
 function isSavedPost(x: unknown): x is SavedPost {
-  const p = x as SavedPost;
+  const permalink = field(x, "permalink");
   return (
-    typeof p?.statusId === "string" &&
-    (p.permalink === null || typeof p.permalink === "string") &&
-    Array.isArray(p?.media) &&
-    typeof p?.capturedAt === "number" &&
-    typeof p?.note === "string" &&
-    Array.isArray(p?.tags)
+    typeof field(x, "statusId") === "string" &&
+    (permalink === null || typeof permalink === "string") &&
+    Array.isArray(field(x, "media")) &&
+    typeof field(x, "capturedAt") === "number" &&
+    typeof field(x, "note") === "string" &&
+    Array.isArray(field(x, "tags"))
   );
 }
 
@@ -163,10 +168,10 @@ describe("the null implementation is inert", () => {
 // Teeth: the checks above must reject an adapter that only looks compliant.
 describe("the contract has teeth", () => {
   const brokenFolderShape = {
-    async createFolder() {
-      return { folderId: "caller-supplied", name: "Research" } as unknown as Folder;
+    async createFolder(_input: { name: string }): Promise<unknown> {
+      return { folderId: "caller-supplied", name: "Research" };
     },
-  } as unknown as CollectionStore;
+  };
 
   const rejectingWrite: Pick<CollectionStore, "renameFolder"> = {
     async renameFolder() {
@@ -175,13 +180,11 @@ describe("the contract has teeth", () => {
   };
 
   const unboundedPage = {
-    async readFolderPage() {
-      return {
-        posts: [{ statusId: "1" }, { statusId: "2" }, { statusId: "3" }] as SavedPost[],
-        nextCursor: null,
-      };
+    async readFolderPage(_input: { folderId: string; limit: number }) {
+      const posts: unknown[] = [{ statusId: "1" }, { statusId: "2" }, { statusId: "3" }];
+      return { posts, nextCursor: null };
     },
-  } as unknown as CollectionStore;
+  };
 
   it("a caller-supplied folder id fails the well-formed-Folder check", async () => {
     expect(isFolder(await brokenFolderShape.createFolder({ name: "Research" }))).toBe(false);

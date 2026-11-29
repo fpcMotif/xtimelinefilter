@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
+import { instanceOf } from "@/core/narrow";
 import { createCollectionStore } from "@/packages/folders";
 import type { PostCapture } from "@/packages/folders/types";
 import { capture, type TweetCapture } from "@/packages/tweet-read";
@@ -25,7 +26,7 @@ pin<MutuallyAssignable<PostCapture, TweetCapture>>();
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");
   wrap.innerHTML = `<article data-testid="tweet">${innerHTML}</article>`;
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 
 describe("the durable capture is exactly what the store accepts", () => {

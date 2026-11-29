@@ -1,3 +1,5 @@
+import { isRecord } from "@/core/is-record";
+
 import type {
   CollectionReplicaConfig,
   CollectionReplicaRemote,
@@ -9,6 +11,89 @@ import type {
 } from "../replica";
 import type { BookmarkEvidence, Folder, FolderMembership, SavedPost } from "../types";
 import { Stores } from "./schema";
+
+export function isFolder(value: unknown): value is Folder {
+  return (
+    isRecord(value) &&
+    typeof value.folderId === "string" &&
+    typeof value.name === "string" &&
+    typeof value.sortIndex === "number" &&
+    typeof value.createdAt === "number" &&
+    typeof value.updatedAt === "number" &&
+    (value.deletedAt === null || typeof value.deletedAt === "number")
+  );
+}
+
+export function isSavedPost(value: unknown): value is SavedPost {
+  return (
+    isRecord(value) &&
+    typeof value.statusId === "string" &&
+    (value.permalink === null || typeof value.permalink === "string") &&
+    Array.isArray(value.media) &&
+    typeof value.capturedAt === "number" &&
+    typeof value.note === "string" &&
+    Array.isArray(value.tags)
+  );
+}
+
+export function isFolderMembership(value: unknown): value is FolderMembership {
+  return (
+    isRecord(value) &&
+    typeof value.folderId === "string" &&
+    typeof value.statusId === "string" &&
+    typeof value.addedAt === "number"
+  );
+}
+
+export function isBookmarkEvidence(value: unknown): value is BookmarkEvidence {
+  return (
+    isRecord(value) &&
+    typeof value.statusId === "string" &&
+    typeof value.xAccountId === "string" &&
+    typeof value.outcome === "string" &&
+    typeof value.observedAt === "number"
+  );
+}
+
+export function isKeyPair(value: IDBValidKey): value is [string, string] {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === "string" &&
+    typeof value[1] === "string"
+  );
+}
+
+function isEntityStateRow(value: unknown): value is EntityStateRow {
+  return (
+    isRecord(value) &&
+    typeof value.configurationId === "string" &&
+    typeof value.key === "string" &&
+    isRecord(value.entity) &&
+    typeof value.entity.kind === "string" &&
+    typeof value.fingerprint === "string" &&
+    typeof value.revision === "number"
+  );
+}
+
+function isOutboxRow(value: unknown): value is OutboxRow {
+  return (
+    isEntityStateRow(value) &&
+    "operationId" in value &&
+    typeof value.operationId === "string" &&
+    "state" in value &&
+    (value.state === "pending" || value.state === "accepted" || value.state === "conflict")
+  );
+}
+
+function isStatusRow(value: unknown): value is StatusRow {
+  return (
+    isRecord(value) &&
+    typeof value.configurationId === "string" &&
+    typeof value.cursor === "number" &&
+    typeof value.state === "string"
+  );
+}
 
 const PUSH_BATCH_SIZE = 256;
 const PULL_PAGE_SIZE = 100;
@@ -130,11 +215,10 @@ function deletedEntity(entity: ReplicaEntity): ReplicaEntity {
 function ordered(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(ordered);
   if (typeof value !== "object" || value === null) return value;
-  const record = value as Record<string, unknown>;
   return Object.fromEntries(
-    Object.keys(record)
-      .toSorted()
-      .map((name) => [name, ordered(record[name])]),
+    Object.entries(value)
+      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([name, field]: [string, unknown]) => [name, ordered(field)]),
   );
 }
 
@@ -184,18 +268,18 @@ export class LocalCollectionReplica {
       [Stores.FOLDERS, Stores.SAVED_POSTS, Stores.FOLDER_MEMBERSHIPS, Stores.BOOKMARK_EVIDENCE],
       "readonly",
     );
-    const folders = requestValue(transaction.objectStore(Stores.FOLDERS).getAll()) as Promise<
-      Folder[]
-    >;
-    const posts = requestValue(transaction.objectStore(Stores.SAVED_POSTS).getAll()) as Promise<
-      SavedPost[]
-    >;
-    const memberships = requestValue(
+    const folders: Promise<unknown[]> = requestValue(
+      transaction.objectStore(Stores.FOLDERS).getAll(),
+    );
+    const posts: Promise<unknown[]> = requestValue(
+      transaction.objectStore(Stores.SAVED_POSTS).getAll(),
+    );
+    const memberships: Promise<unknown[]> = requestValue(
       transaction.objectStore(Stores.FOLDER_MEMBERSHIPS).getAll(),
-    ) as Promise<FolderMembership[]>;
-    const evidence = requestValue(
+    );
+    const evidence: Promise<unknown[]> = requestValue(
       transaction.objectStore(Stores.BOOKMARK_EVIDENCE).getAll(),
-    ) as Promise<BookmarkEvidence[]>;
+    );
     const [folderRows, postRows, membershipRows, evidenceRows] = await Promise.all([
       folders,
       posts,
@@ -204,33 +288,37 @@ export class LocalCollectionReplica {
     ]);
     await transactionDone(transaction);
     return [
-      ...folderRows.map((row) => folderEntity(row, row.folderId)),
-      ...postRows.map((row) => savedPostEntity(row, row.statusId)),
-      ...membershipRows.map((row) => membershipEntity(row, row.folderId, row.statusId)),
-      ...evidenceRows.map((row) => evidenceEntity(row, row.statusId, row.xAccountId)),
+      ...folderRows.filter(isFolder).map((row) => folderEntity(row, row.folderId)),
+      ...postRows.filter(isSavedPost).map((row) => savedPostEntity(row, row.statusId)),
+      ...membershipRows
+        .filter(isFolderMembership)
+        .map((row) => membershipEntity(row, row.folderId, row.statusId)),
+      ...evidenceRows
+        .filter(isBookmarkEvidence)
+        .map((row) => evidenceEntity(row, row.statusId, row.xAccountId)),
     ];
   }
 
   private async entityStates(configurationId: string): Promise<EntityStateRow[]> {
     const transaction = this.transaction([Stores.REPLICA_ENTITY_STATE], "readonly");
-    const rows = (await requestValue(
+    const rows: unknown[] = await requestValue(
       transaction
         .objectStore(Stores.REPLICA_ENTITY_STATE)
         .getAll(configuredRange(configurationId, this.keyRange)),
-    )) as EntityStateRow[];
+    );
     await transactionDone(transaction);
-    return rows;
+    return rows.filter(isEntityStateRow);
   }
 
   private async outbox(configurationId: string): Promise<OutboxRow[]> {
     const transaction = this.transaction([Stores.REPLICA_OUTBOX], "readonly");
-    const rows = (await requestValue(
+    const rows: unknown[] = await requestValue(
       transaction
         .objectStore(Stores.REPLICA_OUTBOX)
         .getAll(configuredRange(configurationId, this.keyRange)),
-    )) as OutboxRow[];
+    );
     await transactionDone(transaction);
-    return rows;
+    return rows.filter(isOutboxRow);
   }
 
   private async prepareOutbox(config: CollectionReplicaConfig): Promise<void> {
@@ -462,31 +550,35 @@ export class LocalCollectionReplica {
   ): Promise<ReplicaEntity> {
     switch (entity.kind) {
       case "folder": {
-        const value = (await requestValue(
+        const raw: unknown = await requestValue(
           transaction.objectStore(Stores.FOLDERS).get(entity.folderId),
-        )) as Folder | undefined;
+        );
+        const value = isFolder(raw) ? raw : undefined;
         return folderEntity(value ?? null, entity.folderId);
       }
       case "saved-post": {
-        const value = (await requestValue(
+        const raw: unknown = await requestValue(
           transaction.objectStore(Stores.SAVED_POSTS).get(entity.statusId),
-        )) as SavedPost | undefined;
+        );
+        const value = isSavedPost(raw) ? raw : undefined;
         return savedPostEntity(value ?? null, entity.statusId);
       }
       case "folder-membership": {
-        const value = (await requestValue(
+        const raw: unknown = await requestValue(
           transaction
             .objectStore(Stores.FOLDER_MEMBERSHIPS)
             .get([entity.folderId, entity.statusId]),
-        )) as FolderMembership | undefined;
+        );
+        const value = isFolderMembership(raw) ? raw : undefined;
         return membershipEntity(value ?? null, entity.folderId, entity.statusId);
       }
       case "bookmark-evidence": {
-        const value = (await requestValue(
+        const raw: unknown = await requestValue(
           transaction
             .objectStore(Stores.BOOKMARK_EVIDENCE)
             .get([entity.statusId, entity.xAccountId]),
-        )) as BookmarkEvidence | undefined;
+        );
+        const value = isBookmarkEvidence(raw) ? raw : undefined;
         return evidenceEntity(value ?? null, entity.statusId, entity.xAccountId);
       }
     }
@@ -537,12 +629,14 @@ export class LocalCollectionReplica {
       if (signal?.aborted) cancel();
       const localChanges = new Set<string>();
       for (const change of changes) {
-        const [current, state] = await Promise.all([
+        const stateRequest: Promise<unknown> = requestValue(
+          states.get([config.configurationId, change.entity.key]),
+        );
+        const [current, rawState] = await Promise.all([
           this.currentEntity(transaction, change.entity),
-          requestValue(states.get([config.configurationId, change.entity.key])) as Promise<
-            EntityStateRow | undefined
-          >,
+          stateRequest,
         ]);
+        const state = isEntityStateRow(rawState) ? rawState : undefined;
         if (
           state === undefined ? current.value !== null : fingerprint(current) !== state.fingerprint
         ) {
@@ -587,11 +681,11 @@ export class LocalCollectionReplica {
 
   private async statusRow(config: CollectionReplicaConfig): Promise<StatusRow | undefined> {
     const transaction = this.transaction([Stores.REPLICA_STATUS], "readonly");
-    const row = (await requestValue(
+    const row: unknown = await requestValue(
       transaction.objectStore(Stores.REPLICA_STATUS).get(config.configurationId),
-    )) as StatusRow | undefined;
+    );
     await transactionDone(transaction);
-    return row;
+    return isStatusRow(row) ? row : undefined;
   }
 
   private async setStatus(

@@ -102,9 +102,10 @@ export interface ReplicatedCollectionStore extends CollectionStore {
 export function isReplicatedCollectionStore(
   store: CollectionStore,
 ): store is ReplicatedCollectionStore {
-  const candidate = store as Partial<ReplicatedCollectionStore>;
   return (
-    typeof candidate.synchronizeReplica === "function" &&
-    typeof candidate.replicaStatus === "function"
+    "synchronizeReplica" in store &&
+    typeof store.synchronizeReplica === "function" &&
+    "replicaStatus" in store &&
+    typeof store.replicaStatus === "function"
   );
 }

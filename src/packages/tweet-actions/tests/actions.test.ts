@@ -1,6 +1,29 @@
 import { afterEach, describe, expect, it } from "bun:test";
 
+import { instanceOf, present } from "@/core/narrow";
 import { createTweetActions } from "@/packages/tweet-actions/actions";
+
+type BridgeData = {
+  channel: string | undefined;
+  id: string | undefined;
+  requestId: string | undefined;
+  type: string | undefined;
+};
+
+function bridgeData(event: MessageEvent): BridgeData | null {
+  const raw: unknown = event.data;
+  if (typeof raw !== "object" || raw === null) return null;
+  const text = (key: string): string | undefined => {
+    const value: unknown = Reflect.get(raw, key);
+    return typeof value === "string" ? value : undefined;
+  };
+  return {
+    channel: text("channel"),
+    id: text("id"),
+    requestId: text("requestId"),
+    type: text("type"),
+  };
+}
 
 const clicked: string[] = [];
 
@@ -17,7 +40,7 @@ function onBridgeMessage(handler: (event: MessageEvent) => void): void {
 // driver treats "menu still open" as "X ignored the click" and retries.
 function setup(doc: Document): void {
   doc.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-  const caret = doc.querySelector('[data-testid="caret"]') as HTMLElement;
+  const caret = instanceOf(HTMLElement, doc.querySelector('[data-testid="caret"]'));
   caret.addEventListener("click", () => {
     const menu = doc.createElement("div");
     menu.setAttribute("data-testid", "Dropdown");
@@ -27,7 +50,7 @@ function setup(doc: Document): void {
       <div role="menuitem" data-k="block" data-testid="block">Block @jack</div>`;
     for (const row of menu.querySelectorAll('[role="menuitem"]')) {
       row.addEventListener("click", () => {
-        clicked.push(row.getAttribute("data-k") as string);
+        clicked.push(present(row.getAttribute("data-k")));
         menu.remove();
         if (row.getAttribute("data-k") === "block") {
           const c = doc.createElement("button");
@@ -59,7 +82,7 @@ const actions = () =>
     settle: async () => {},
     timeoutMs: 1000,
   });
-const tweet = () => document.querySelector("article") as Element;
+const tweet = () => instanceOf(Element, document.querySelector("article"));
 
 describe("createTweetActions", () => {
   it("notInterested clicks the not-interested row", async () => {
@@ -75,7 +98,7 @@ describe("createTweetActions", () => {
 
   it("falls back to the outer article's caret for nested quoted tweets", async () => {
     setup(document);
-    const outer = document.querySelector("article") as Element;
+    const outer = instanceOf(Element, document.querySelector("article"));
     const inner = document.createElement("article");
     inner.setAttribute("data-testid", "tweet");
     outer.appendChild(inner);
@@ -85,7 +108,7 @@ describe("createTweetActions", () => {
 
   it("waits for rows that render after the menu container", async () => {
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
@@ -107,13 +130,13 @@ describe("createTweetActions", () => {
 
   it("notInterested clicks the post-level feedback follow-up so X gets a clear signal", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      const row = menu.querySelector('[role="menuitem"]') as HTMLElement;
+      const row = instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]'));
       row.addEventListener("click", () => {
         clicked.push("not");
         menu.remove();
@@ -124,38 +147,41 @@ describe("createTweetActions", () => {
             `<div><button>復原</button><button data-k="fewer">減少顯示 @x 的貼文</button><button data-k="irrelevant">這是不相關的貼文</button></div>`,
           );
           for (const b of cell.querySelectorAll("[data-k]")) {
-            b.addEventListener("click", () => clicked.push(b.getAttribute("data-k") as string));
+            b.addEventListener("click", () => clicked.push(present(b.getAttribute("data-k"))));
           }
         }, 10);
       });
       document.body.appendChild(menu);
     });
-    await actions().notInterested(document.querySelector("article") as Element);
+    await actions().notInterested(instanceOf(Element, document.querySelector("article")));
     expect(clicked).toEqual(["not", "irrelevant"]);
   });
 
   it("clicks the feedback button inside X's new testid-less feedback article", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">對此貼文不感興趣</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        // live 2026-06-12: X REPLACES the tweet article with a testid-less
-        // article that holds the feedback buttons — they must not be filtered out
-        (cell.querySelector('article[data-testid="tweet"]') as Element).remove();
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<article><button>復原</button><button data-k="fewer">減少顯示 @x 的貼文</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
-        );
-        for (const b of cell.querySelectorAll("[data-k]")) {
-          b.addEventListener("click", () => clicked.push(b.getAttribute("data-k") as string));
-        }
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          // live 2026-06-12: X REPLACES the tweet article with a testid-less
+          // article that holds the feedback buttons — they must not be filtered out
+          instanceOf(Element, cell.querySelector('article[data-testid="tweet"]')).remove();
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<article><button>復原</button><button data-k="fewer">減少顯示 @x 的貼文</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
+          );
+          for (const b of cell.querySelectorAll("[data-k]")) {
+            b.addEventListener("click", () => clicked.push(present(b.getAttribute("data-k"))));
+          }
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -164,28 +190,31 @@ describe("createTweetActions", () => {
 
   it("still clicks the follow-up when the panel renders after the article unmounts", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        (cell.querySelector("article") as Element).remove(); // article unmounts first…
-        setTimeout(() => {
-          // …the panel lands a beat later (seen live 2026-06-12)
-          cell.insertAdjacentHTML(
-            "beforeend",
-            `<article><button>復原</button><button>減少顯示 @x 的貼文</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
-          );
-          (cell.querySelector('[data-k="irrelevant"]') as HTMLElement).addEventListener(
-            "click",
-            () => clicked.push("irrelevant"),
-          );
-        }, 20);
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          instanceOf(Element, cell.querySelector("article")).remove(); // article unmounts first…
+          setTimeout(() => {
+            // …the panel lands a beat later (seen live 2026-06-12)
+            cell.insertAdjacentHTML(
+              "beforeend",
+              `<article><button>復原</button><button>減少顯示 @x 的貼文</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
+            );
+            instanceOf(HTMLElement, cell.querySelector('[data-k="irrelevant"]')).addEventListener(
+              "click",
+              () => clicked.push("irrelevant"),
+            );
+          }, 20);
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -194,17 +223,20 @@ describe("createTweetActions", () => {
 
   it("resolves without a follow-up click when the panel never renders", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        (cell.querySelector("article") as Element).remove(); // article unmounts, no panel follows
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          instanceOf(Element, cell.querySelector("article")).remove(); // article unmounts, no panel follows
+        },
+      );
       document.body.appendChild(menu);
     });
     // effect === cellEl (article gone) but no feedback panel ever appears → the
@@ -215,25 +247,29 @@ describe("createTweetActions", () => {
 
   it("clicks the feedback panel that appears while the article is still mounted", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        // Panel lands synchronously and the tweet article stays mounted, so the
-        // first probe finds the panel directly → effect !== cellEl (no grace wait).
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<article><button>復原</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
-        );
-        (cell.querySelector('[data-k="irrelevant"]') as HTMLElement).addEventListener("click", () =>
-          clicked.push("irrelevant"),
-        );
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          // Panel lands synchronously and the tweet article stays mounted, so the
+          // first probe finds the panel directly → effect !== cellEl (no grace wait).
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<article><button>復原</button><button data-k="irrelevant">這是不相關的貼文</button></article>`,
+          );
+          instanceOf(HTMLElement, cell.querySelector('[data-k="irrelevant"]')).addEventListener(
+            "click",
+            () => clicked.push("irrelevant"),
+          );
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -242,41 +278,47 @@ describe("createTweetActions", () => {
 
   it("feedback position fallback never clicks the undo button", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        // unknown locale: no text matches — position 2 must win, position 0 never
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<div><button data-k="undo">Rückgängig</button><button data-k="fewer">Weniger anzeigen</button><button data-k="irrelevant">Nicht relevant</button></div>`,
-        );
-        for (const b of cell.querySelectorAll("[data-k]")) {
-          b.addEventListener("click", () => clicked.push(b.getAttribute("data-k") as string));
-        }
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          // unknown locale: no text matches — position 2 must win, position 0 never
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<div><button data-k="undo">Rückgängig</button><button data-k="fewer">Weniger anzeigen</button><button data-k="irrelevant">Nicht relevant</button></div>`,
+          );
+          for (const b of cell.querySelectorAll("[data-k]")) {
+            b.addEventListener("click", () => clicked.push(present(b.getAttribute("data-k"))));
+          }
+        },
+      );
       document.body.appendChild(menu);
     });
-    await actions().notInterested(document.querySelector("article") as Element);
+    await actions().notInterested(instanceOf(Element, document.querySelector("article")));
     expect(clicked).toEqual(["not", "irrelevant"]);
   });
 
   it("notInterested fails instead of showing success when X shows no effect", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove(); // X took the click but the post never updated
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove(); // X took the click but the post never updated
+        },
+      );
       document.body.appendChild(menu);
     });
 
@@ -286,12 +328,12 @@ describe("createTweetActions", () => {
 
   it("re-clicks the row when X ignores the first click (menu stayed open)", async () => {
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      const row = menu.querySelector('[role="menuitem"]') as HTMLElement;
+      const row = instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]'));
       let clicks = 0;
       row.addEventListener("click", () => {
         clicked.push("mute");
@@ -306,12 +348,7 @@ describe("createTweetActions", () => {
   it("uses the main-world bridge when isolated DOM clicks would be ignored", async () => {
     document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
     onBridgeMessage((event) => {
-      const data = event.data as {
-        channel?: string;
-        id?: string;
-        requestId?: string;
-        type?: string;
-      } | null;
+      const data = bridgeData(event);
       if (
         data?.channel !== "__lasso_x_main_world_activate__" ||
         data.type !== "activate" ||
@@ -324,7 +361,7 @@ describe("createTweetActions", () => {
         (el) => el.getAttribute("data-lasso-activate-target") === data.id,
       );
       if (target) {
-        (target as HTMLElement).click();
+        instanceOf(HTMLElement, target).click();
         if (target.getAttribute("role") === "menuitem") clicked.push("bridge");
         target.closest('[role="menu"]')?.remove();
       }
@@ -340,7 +377,7 @@ describe("createTweetActions", () => {
     });
 
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
@@ -356,29 +393,33 @@ describe("createTweetActions", () => {
     document.body.innerHTML = `
       <div data-testid="Dropdown"><div role="menuitem" data-k="stale">Not interested in this post</div></div>
       <div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const stale = document.querySelector('[data-k="stale"]') as HTMLElement;
+    const stale = instanceOf(HTMLElement, document.querySelector('[data-k="stale"]'));
     stale.addEventListener("click", () => clicked.push("stale"));
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") stale.closest('[data-testid="Dropdown"]')?.remove();
     });
 
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("data-testid", "Dropdown");
       menu.innerHTML = `<div role="menuitem" data-k="fresh">Not interested in this post</div>`;
-      (menu.querySelector('[data-k="fresh"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("fresh");
-        menu.remove();
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<div><button>Undo</button><button>Show fewer from @x</button><button data-k="irrelevant">This post isn't relevant</button></div>`,
-        );
-        (cell.querySelector('[data-k="irrelevant"]') as HTMLElement).addEventListener("click", () =>
-          clicked.push("irrelevant"),
-        );
-      });
+      instanceOf(HTMLElement, menu.querySelector('[data-k="fresh"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("fresh");
+          menu.remove();
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<div><button>Undo</button><button>Show fewer from @x</button><button data-k="irrelevant">This post isn't relevant</button></div>`,
+          );
+          instanceOf(HTMLElement, cell.querySelector('[data-k="irrelevant"]')).addEventListener(
+            "click",
+            () => clicked.push("irrelevant"),
+          );
+        },
+      );
       document.body.appendChild(menu);
     });
 
@@ -388,7 +429,7 @@ describe("createTweetActions", () => {
 
   it("notInterested resolves 'unavailable' (and toggles the menu shut) where X offers no row", async () => {
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     let menu: HTMLElement | null = null;
     caret.addEventListener("click", () => {
       if (menu?.isConnected) {
@@ -433,13 +474,14 @@ describe("createTweetActions", () => {
 
   it("dismisses the menu and fails honestly when X never accepts the click", async () => {
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () =>
-        clicked.push("not"),
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => clicked.push("not"),
       );
       document.body.appendChild(menu);
     });
@@ -454,14 +496,13 @@ describe("createTweetActions", () => {
 
   it("scrolls an off-screen caret into view before activating it", async () => {
     setup(document);
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     let scrolled = false;
     // Off-screen below the viewport so isolatedActivate re-centers it (line 88).
-    caret.getBoundingClientRect = (() =>
-      ({ top: 99999, bottom: 99999, left: 0, right: 0, width: 0, height: 0 }) as DOMRect) as never;
-    caret.scrollIntoView = (() => {
+    caret.getBoundingClientRect = () => new DOMRect(0, 99999, 0, 0);
+    caret.scrollIntoView = () => {
       scrolled = true;
-    }) as never;
+    };
     await actions().notInterested(tweet());
     expect(scrolled).toBe(true);
     expect(clicked).toEqual(["not"]);
@@ -472,12 +513,12 @@ describe("createTweetActions", () => {
     // synthesize pointer events and must use target.click() (lines 80-81).
     const detached = document.implementation.createHTMLDocument("x");
     detached.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = detached.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, detached.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = detached.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      const row = menu.querySelector('[role="menuitem"]') as HTMLElement;
+      const row = instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]'));
       row.addEventListener("click", () => {
         clicked.push("mute-detached");
         menu.remove();
@@ -490,13 +531,13 @@ describe("createTweetActions", () => {
       settle: async () => {},
       timeoutMs: 1000,
     });
-    await a.notInterested(detached.querySelector("article") as Element);
+    await a.notInterested(instanceOf(Element, detached.querySelector("article")));
     expect(clicked).toEqual(["mute-detached"]);
   });
 
   it("re-finds the live row after X swaps in a fresh menu before the click", async () => {
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     let menu: HTMLElement;
     caret.addEventListener("click", () => {
       menu = document.createElement("div");
@@ -517,7 +558,7 @@ describe("createTweetActions", () => {
           const fresh = document.createElement("div");
           fresh.setAttribute("role", "menu");
           fresh.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-          (fresh.querySelector('[role="menuitem"]') as HTMLElement).addEventListener(
+          instanceOf(HTMLElement, fresh.querySelector('[role="menuitem"]')).addEventListener(
             "click",
             () => {
               clicked.push("fresh-mute");
@@ -535,23 +576,27 @@ describe("createTweetActions", () => {
   it("uses default document, timeout and settle when only Escape is injected", async () => {
     // Only Escape is injected. Document, timeout and settle use production defaults.
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<div><button>Undo</button><button>Show fewer from @x</button><button data-k="irrelevant">This post isn't relevant</button></div>`,
-        );
-        (cell.querySelector('[data-k="irrelevant"]') as HTMLElement).addEventListener("click", () =>
-          clicked.push("irrelevant"),
-        );
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<div><button>Undo</button><button>Show fewer from @x</button><button data-k="irrelevant">This post isn't relevant</button></div>`,
+          );
+          instanceOf(HTMLElement, cell.querySelector('[data-k="irrelevant"]')).addEventListener(
+            "click",
+            () => clicked.push("irrelevant"),
+          );
+        },
+      );
       document.body.appendChild(menu);
     });
     await createTweetActions({ dispatchSyntheticEscape }).notInterested(tweet());
@@ -562,13 +607,13 @@ describe("createTweetActions", () => {
     // Some embeddings lack window.PointerEvent; isolatedActivate must skip the
     // pointer events and still drive the mouse sequence (line 104 else branch).
     const original = window.PointerEvent;
-    (window as unknown as { PointerEvent?: unknown }).PointerEvent = undefined;
+    Reflect.set(window, "PointerEvent", undefined);
     try {
       setup(document);
       await actions().notInterested(tweet());
       expect(clicked).toEqual(["not"]);
     } finally {
-      (window as unknown as { PointerEvent?: unknown }).PointerEvent = original;
+      Reflect.set(window, "PointerEvent", original);
     }
   });
 
@@ -576,7 +621,7 @@ describe("createTweetActions", () => {
     // The MutationObserver fires on a decoy node first (find() returns null, so
     // the `if (el)` guard's else is taken on line 176) before the real row lands.
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
@@ -599,24 +644,28 @@ describe("createTweetActions", () => {
 
   it("clicks the show-fewer follow-up when no post-relevant button is present", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        // Only undo + show-fewer render (no "irrelevant"); show-fewer must win.
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<div><button>Undo</button><button data-k="fewer">Show fewer from @x</button></div>`,
-        );
-        (cell.querySelector('[data-k="fewer"]') as HTMLElement).addEventListener("click", () =>
-          clicked.push("fewer"),
-        );
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          // Only undo + show-fewer render (no "irrelevant"); show-fewer must win.
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<div><button>Undo</button><button data-k="fewer">Show fewer from @x</button></div>`,
+          );
+          instanceOf(HTMLElement, cell.querySelector('[data-k="fewer"]')).addEventListener(
+            "click",
+            () => clicked.push("fewer"),
+          );
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -625,24 +674,27 @@ describe("createTweetActions", () => {
 
   it("uses the second button when only two non-undo feedback buttons render", async () => {
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        // Unknown locale, exactly two buttons, none text-matched: index 1 wins.
-        cell.insertAdjacentHTML(
-          "beforeend",
-          `<div><button data-k="a">Zurück</button><button data-k="b">Weniger</button></div>`,
-        );
-        for (const b of cell.querySelectorAll("[data-k]")) {
-          b.addEventListener("click", () => clicked.push(b.getAttribute("data-k") as string));
-        }
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          // Unknown locale, exactly two buttons, none text-matched: index 1 wins.
+          cell.insertAdjacentHTML(
+            "beforeend",
+            `<div><button data-k="a">Zurück</button><button data-k="b">Weniger</button></div>`,
+          );
+          for (const b of cell.querySelectorAll("[data-k]")) {
+            b.addEventListener("click", () => clicked.push(present(b.getAttribute("data-k"))));
+          }
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -667,19 +719,22 @@ describe("createTweetActions", () => {
     detached.body.innerHTML = `
       <div role="menu"><div role="menuitem">stale</div></div>
       <article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const stale = detached.querySelector('[role="menu"]') as HTMLElement;
+    const stale = instanceOf(HTMLElement, detached.querySelector('[role="menu"]'));
     detached.addEventListener("keydown", (e) => {
-      if ((e as KeyboardEvent).key === "Escape") stale.remove();
+      if (instanceOf(KeyboardEvent, e).key === "Escape") stale.remove();
     });
-    const caret = detached.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, detached.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = detached.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("mute");
-        menu.remove();
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("mute");
+          menu.remove();
+        },
+      );
       detached.body.appendChild(menu);
     });
     await createTweetActions({
@@ -687,7 +742,7 @@ describe("createTweetActions", () => {
       doc: detached,
       settle: async () => {},
       timeoutMs: 1000,
-    }).notInterested(detached.querySelector("article") as Element);
+    }).notInterested(instanceOf(Element, detached.querySelector("article")));
     expect(clicked).toEqual(["mute"]);
   });
 
@@ -697,15 +752,18 @@ describe("createTweetActions", () => {
     // returns false → isolatedActivate runs (the timer callback on line 66).
     document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("mute");
-        menu.remove();
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("mute");
+          menu.remove();
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -717,7 +775,7 @@ describe("createTweetActions", () => {
     // already-finished guard instead of resolving twice (line 35).
     document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
     onBridgeMessage((event) => {
-      const data = event.data as { channel?: string; requestId?: string; type?: string } | null;
+      const data = bridgeData(event);
       if (
         data?.channel !== "__lasso_x_main_world_activate__" ||
         data.type !== "activate" ||
@@ -733,7 +791,7 @@ describe("createTweetActions", () => {
       };
       const target = [...document.querySelectorAll("[data-lasso-activate-target]")][0];
       if (target) {
-        (target as HTMLElement).click();
+        instanceOf(HTMLElement, target).click();
         if (target.getAttribute("role") === "menuitem") clicked.push("bridge");
         target.closest('[role="menu"]')?.remove();
       }
@@ -742,7 +800,7 @@ describe("createTweetActions", () => {
     });
 
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
@@ -761,17 +819,17 @@ describe("createTweetActions", () => {
     // (line 35) so the promise never resolves twice.
     const realClearTimeout = window.clearTimeout.bind(window);
     const realSetTimeout = window.setTimeout.bind(window);
-    (window as unknown as { clearTimeout: (id?: number) => void }).clearTimeout = () => {};
+    Reflect.set(window, "clearTimeout", () => {});
     try {
       document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
       onBridgeMessage((event) => {
-        const data = event.data as { channel?: string; id?: string; type?: string } | null;
+        const data = bridgeData(event);
         if (data?.channel !== "__lasso_x_main_world_activate__" || data.type !== "activate") return;
         const target = [...document.querySelectorAll("[data-lasso-activate-target]")].find(
           (el) => el.getAttribute("data-lasso-activate-target") === data.id,
         );
         if (!target) return;
-        (target as HTMLElement).click();
+        instanceOf(HTMLElement, target).click();
         if (target.getAttribute("role") === "menuitem") {
           clicked.push("bridge");
           target.closest('[role="menu"]')?.remove();
@@ -780,14 +838,14 @@ describe("createTweetActions", () => {
           {
             channel: "__lasso_x_main_world_activate__",
             ok: true,
-            requestId: (event.data as { requestId?: string }).requestId,
+            requestId: data.requestId,
             type: "activated",
           },
           "*",
         );
       });
       document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-      const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+      const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
       caret.addEventListener("click", () => {
         const menu = document.createElement("div");
         menu.setAttribute("role", "menu");
@@ -799,8 +857,7 @@ describe("createTweetActions", () => {
       // Let the surviving 250ms timers fire so the done-guard runs.
       await new Promise((r) => realSetTimeout(r, 400));
     } finally {
-      (window as unknown as { clearTimeout: typeof realClearTimeout }).clearTimeout =
-        realClearTimeout;
+      Reflect.set(window, "clearTimeout", realClearTimeout);
     }
   });
 
@@ -810,21 +867,21 @@ describe("createTweetActions", () => {
     // click as handled (line 66 timer + line 39 else: attr no longer === id).
     document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
     onBridgeMessage((event) => {
-      const data = event.data as { channel?: string; id?: string; type?: string } | null;
+      const data = bridgeData(event);
       if (data?.channel !== "__lasso_x_main_world_activate__" || data.type !== "activate") return;
       const target = [...document.querySelectorAll("[data-lasso-activate-target]")].find(
         (el) => el.getAttribute("data-lasso-activate-target") === data.id,
       );
       if (!target) return;
       target.removeAttribute("data-lasso-activate-target"); // strip BEFORE click, no ack
-      (target as HTMLElement).click();
+      instanceOf(HTMLElement, target).click();
       if (target.getAttribute("role") === "menuitem") {
         clicked.push("bridge");
         target.closest('[role="menu"]')?.remove();
       }
     });
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
@@ -841,13 +898,13 @@ describe("createTweetActions", () => {
     // run() falls back to the stale detached row (line 323's ?? row), the menu
     // never closes, and it fails honestly after the retry.
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     let muteRow: HTMLElement;
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem" data-k="mute">Not interested in this post</div>`;
-      muteRow = menu.querySelector('[role="menuitem"]') as HTMLElement;
+      muteRow = instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]'));
       document.body.appendChild(menu);
     });
     const a = createTweetActions({
@@ -857,7 +914,7 @@ describe("createTweetActions", () => {
       settle: async (ms) => {
         if (ms === 100 && muteRow.isConnected) {
           // Detach the Mute row, leave a non-matching row so the menu stays open.
-          const menu = muteRow.closest('[role="menu"]') as HTMLElement;
+          const menu = instanceOf(HTMLElement, muteRow.closest('[role="menu"]'));
           muteRow.remove();
           menu.innerHTML = `<div role="menuitem">Some other action</div>`;
         }
@@ -871,17 +928,20 @@ describe("createTweetActions", () => {
     // feedback buttons. The unmount alone is a real side effect, so the action
     // succeeds and the `if (feedback)` branch is skipped (line 361 else).
     document.body.innerHTML = `<div data-testid="cellInnerDiv"><article data-testid="tweet"><button data-testid="caret"></button></article></div>`;
-    const cell = document.querySelector('[data-testid="cellInnerDiv"]') as Element;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const cell = instanceOf(Element, document.querySelector('[data-testid="cellInnerDiv"]'));
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");
       menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
-      (menu.querySelector('[role="menuitem"]') as HTMLElement).addEventListener("click", () => {
-        clicked.push("not");
-        menu.remove();
-        (cell.querySelector("article") as Element).remove(); // unmount, no panel
-      });
+      instanceOf(HTMLElement, menu.querySelector('[role="menuitem"]')).addEventListener(
+        "click",
+        () => {
+          clicked.push("not");
+          menu.remove();
+          instanceOf(Element, cell.querySelector("article")).remove(); // unmount, no panel
+        },
+      );
       document.body.appendChild(menu);
     });
     await actions().notInterested(tweet());
@@ -892,7 +952,7 @@ describe("createTweetActions", () => {
     // A row whose textContent is empty exercises the label fallback inside the
     // diagnostic message builder; mute surfaces it as a thrown error.
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
-    const caret = document.querySelector('[data-testid="caret"]') as HTMLElement;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
     caret.addEventListener("click", () => {
       const menu = document.createElement("div");
       menu.setAttribute("role", "menu");

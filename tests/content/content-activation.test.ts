@@ -21,7 +21,7 @@ function harness() {
   const install = vi.fn<(lifecycle: ActivationLifecycle) => Promise<typeof controller>>(
     async () => controller,
   );
-  const installDormantSelectMode = vi.fn();
+  const installDormantSelectMode = vi.fn<(request: () => void) => () => void>(() => () => {});
   const readInitialMode = vi.fn<() => Promise<InitialActivationMode>>(async () => "on-demand");
   const delay = vi.fn(async (_ms: number) => {});
   const publishState = vi.fn();

@@ -112,14 +112,20 @@ describe("installHoverTracker", () => {
   });
 
   it("supports a custom doc, including an event with no target", () => {
-    const listeners: Record<string, (e: unknown) => void> = {};
-    const fakeDoc = {
-      addEventListener: vi.fn((type: string, cb: (e: unknown) => void) => {
-        listeners[type] = cb;
-      }),
-      removeEventListener: vi.fn(),
-      contains: vi.fn(() => true),
-    } as unknown as Document;
+    const listeners = new Map<string, EventListenerOrEventListenerObject>();
+    const fakeDoc = document.implementation.createHTMLDocument("");
+    vi.spyOn(fakeDoc, "addEventListener").mockImplementation(
+      (type: string, cb: EventListenerOrEventListenerObject | null) => {
+        if (cb) listeners.set(type, cb);
+      },
+    );
+    const removeSpy = vi.spyOn(fakeDoc, "removeEventListener").mockImplementation(() => {});
+    vi.spyOn(fakeDoc, "contains").mockReturnValue(true);
+    const fire = (event: unknown): void => {
+      const cb = listeners.get("mousemove");
+      if (typeof cb !== "function") throw new TypeError("mousemove listener was not registered");
+      Reflect.apply(cb, undefined, [event]);
+    };
     const onHover = vi.fn();
     const article = tweetLike();
     const tracker = installHoverTracker({
@@ -129,18 +135,14 @@ describe("installHoverTracker", () => {
       doc: fakeDoc,
     });
 
-    listeners.mousemove!({ target: article });
+    fire({ target: article });
     expect(onHover).toHaveBeenCalledWith(article);
     expect(tracker.targetTweet()).toBe(article);
 
-    listeners.mousemove!({ target: undefined });
+    fire({ target: undefined });
     expect(onHover).toHaveBeenLastCalledWith(null);
 
     tracker.dispose();
-    expect(fakeDoc.removeEventListener).toHaveBeenCalledWith(
-      "mousemove",
-      listeners.mousemove,
-      true,
-    );
+    expect(removeSpy).toHaveBeenCalledWith("mousemove", listeners.get("mousemove"), true);
   });
 });

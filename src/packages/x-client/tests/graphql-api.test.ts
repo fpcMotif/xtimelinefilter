@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { fakeFetch } from "@tests/helpers/fakes";
+
+import { present } from "@/core/narrow";
 import { GraphqlXListApi } from "@/packages/x-client/graphql-api";
 import type { GraphqlOperationCatalog } from "@/packages/x-client/graphql-contract";
 import type { GraphqlCatalogResolver } from "@/packages/x-client/graphql-ops";
@@ -36,16 +39,21 @@ const resolver = (current = catalog, refreshed = changed): GraphqlCatalogResolve
 });
 const api = (fetch: typeof globalThis.fetch, source = resolver()) =>
   new GraphqlXListApi(() => creds, { fetch, config, catalog: source });
+type FetchImpl = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+const urlOf = (input: string | URL | Request): string =>
+  input instanceof Request ? input.url : String(input);
+const bodyOf = (init: RequestInit | undefined): string =>
+  typeof init?.body === "string" ? init.body : "";
 const list = { id: "L", name: "List" };
 const author = { screenName: "u", userId: "U" };
 
 describe("GraphqlXListApi", () => {
   it("sends the mutation descriptor, including current field toggles", async () => {
-    const fetch = vi.fn(async (_input: RequestInfo | URL) => response({ data: { list: {} } }));
-    await api(fetch as unknown as typeof globalThis.fetch).addMember(list, author);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toContain("/add/ListAddMember");
-    expect(JSON.parse(String(init.body))).toEqual({
+    const fetch = vi.fn<FetchImpl>(async () => response({ data: { list: {} } }));
+    await api(fakeFetch(fetch)).addMember(list, author);
+    const [input, init] = present(fetch.mock.calls[0]);
+    expect(urlOf(input)).toContain("/add/ListAddMember");
+    expect(JSON.parse(bodyOf(init))).toEqual({
       variables: { listId: "L", userId: "U" },
       features: { mutation: true },
       fieldToggles: { withAuxiliaryUserLabels: false, withPayments: false },
@@ -54,12 +62,10 @@ describe("GraphqlXListApi", () => {
   });
 
   it("removes a known user with the remove descriptor", async () => {
-    const fetch = vi.fn(async (_input: RequestInfo | URL) => response({ data: { list: {} } }));
+    const fetch = vi.fn<FetchImpl>(async () => response({ data: { list: {} } }));
 
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch).removeMember(list, author),
-    ).resolves.toBeUndefined();
-    expect(String(fetch.mock.calls[0]?.[0])).toContain("/remove/ListRemoveMember");
+    await expect(api(fakeFetch(fetch)).removeMember(list, author)).resolves.toBeUndefined();
+    expect(urlOf(present(fetch.mock.calls[0])[0])).toContain("/remove/ListRemoveMember");
   });
 
   it("refuses malformed query IDs before sending a request", async () => {
@@ -67,24 +73,23 @@ describe("GraphqlXListApi", () => {
       ...catalog,
       ListAddMember: { ...catalog.ListAddMember, queryId: "a/../b" },
     });
-    const fetch = vi.fn();
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({
-      kind: "unknown",
-      message: expect.stringMatching(/invalid graphql query id/i),
-    });
+    const fetch = vi.fn<FetchImpl>();
+    const failure = await api(fakeFetch(fetch), source)
+      .addMember(list, author)
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ kind: "unknown" });
+    expect(failure instanceof Error ? failure.message : "").toMatch(/invalid graphql query id/i);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("sends nonempty lookup field toggles only when its descriptor has them", async () => {
-    const fetch = vi.fn(async (url: string) =>
-      url.includes("UserByScreenName")
+    const fetch = vi.fn<FetchImpl>(async (input) =>
+      urlOf(input).includes("UserByScreenName")
         ? response({ data: { user: { result: { rest_id: "U" } } } })
         : response({ data: { list: {} } }),
     );
-    await api(fetch as unknown as typeof globalThis.fetch).addMember(list, { screenName: "u" });
-    const lookup = new URL(fetch.mock.calls[0]![0]);
+    await api(fakeFetch(fetch)).addMember(list, { screenName: "u" });
+    const lookup = new URL(urlOf(present(fetch.mock.calls[0])[0]));
     expect(JSON.parse(lookup.searchParams.get("fieldToggles") ?? "{}")).toEqual({
       withPayments: false,
     });
@@ -102,12 +107,12 @@ describe("GraphqlXListApi", () => {
     ],
   ])("refreshes once and retries changed catalogs after %s", async (_label, make) => {
     const source = resolver();
-    const fetch = vi.fn(async (url: string) =>
-      url.includes("/add/") ? make() : response({ data: { list: {} } }),
+    const fetch = vi.fn<FetchImpl>(async (input) =>
+      urlOf(input).includes("/add/") ? make() : response({ data: { list: {} } }),
     );
-    await api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author);
+    await api(fakeFetch(fetch), source).addMember(list, author);
     expect(source.refresh).toHaveBeenCalledOnce();
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
+    expect(fetch.mock.calls.map(([input]) => urlOf(input))).toEqual([
       "https://x.com/i/api/graphql/add/ListAddMember",
       "https://x.com/i/api/graphql/fresh/ListAddMember",
     ]);
@@ -116,12 +121,11 @@ describe("GraphqlXListApi", () => {
   it("fails plainly without retry when refresh returns the same catalog", async () => {
     const source = resolver(catalog, catalog);
     const fetch = vi.fn(async () => response({}, 404));
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({
-      kind: "unknown",
-      message: expect.stringMatching(/catalog is stale/),
-    });
+    const failure = await api(fakeFetch(fetch), source)
+      .addMember(list, author)
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ kind: "unknown" });
+    expect(failure instanceof Error ? failure.message : "").toMatch(/catalog is stale/);
     expect(fetch).toHaveBeenCalledOnce();
   });
 
@@ -129,12 +133,13 @@ describe("GraphqlXListApi", () => {
     const source = resolver();
     const fetch = vi.fn(async () => response({}, 404));
 
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({
-      kind: "unknown",
-      message: expect.stringMatching(/after one compatible refresh/i),
-    });
+    const failure = await api(fakeFetch(fetch), source)
+      .addMember(list, author)
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ kind: "unknown" });
+    expect(failure instanceof Error ? failure.message : "").toMatch(
+      /after one compatible refresh/i,
+    );
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
@@ -147,9 +152,7 @@ describe("GraphqlXListApi", () => {
   ])("never refreshes %s", async (_label, result) => {
     const source = resolver();
     const fetch = vi.fn(async () => result.clone());
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toBeTruthy();
+    await expect(api(fakeFetch(fetch), source).addMember(list, author)).rejects.toBeTruthy();
     expect(source.refresh).not.toHaveBeenCalled();
   });
 
@@ -160,9 +163,9 @@ describe("GraphqlXListApi", () => {
     response({ data: { list: {} }, errors: { message: "business failure" } }),
   ])("rejects malformed or error-bearing mutation success", async (result) => {
     const fetch = vi.fn(async () => result.clone());
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(api(fakeFetch(fetch)).addMember(list, author)).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 
   it("accepts valid mutation data beside field-level GraphQL errors", async () => {
@@ -173,39 +176,33 @@ describe("GraphqlXListApi", () => {
       }),
     );
 
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch).addMember(list, author),
-    ).resolves.toBeUndefined();
+    await expect(api(fakeFetch(fetch)).addMember(list, author)).resolves.toBeUndefined();
   });
 
   it("does not treat malformed GraphQL error entries as a catalog gateway", async () => {
     const source = resolver();
     const fetch = vi.fn(async () => response({ errors: [null, { message: 1 }] }, 400));
 
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toBeTruthy();
+    await expect(api(fakeFetch(fetch), source).addMember(list, author)).rejects.toBeTruthy();
     expect(source.refresh).not.toHaveBeenCalled();
   });
 
   it("handles an unparseable 400 body without treating it as catalog drift", async () => {
     const source = resolver();
     const fetch = vi.fn(async () => new Response("nope", { status: 400 }));
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toBeTruthy();
+    await expect(api(fakeFetch(fetch), source).addMember(list, author)).rejects.toBeTruthy();
     expect(source.refresh).not.toHaveBeenCalled();
   });
 
   it("keeps the retry's real failure instead of masking it as catalog drift", async () => {
     const source = resolver();
-    const fetch = vi.fn(async (url: string) =>
-      url.includes("/fresh/") ? response({}, 401) : response({}, 404),
+    const fetch = vi.fn<FetchImpl>(async (input) =>
+      urlOf(input).includes("/fresh/") ? response({}, 401) : response({}, 404),
     );
 
-    await expect(
-      api(fetch as unknown as typeof globalThis.fetch, source).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "auth" });
+    await expect(api(fakeFetch(fetch), source).addMember(list, author)).rejects.toMatchObject({
+      kind: "auth",
+    });
   });
 
   it("rejects unresolved authors and omits empty optional GraphQL metadata", async () => {
@@ -214,34 +211,24 @@ describe("GraphqlXListApi", () => {
       ListAddMember: { queryId: "add", features: { mutation: true } },
       UserByScreenName: { queryId: "user", features: { lookup: true } },
     } satisfies GraphqlOperationCatalog;
-    const missing = vi.fn(async (_input: RequestInfo | URL) =>
-      response({ data: { user: { result: {} } } }),
-    );
+    const missing = vi.fn<FetchImpl>(async () => response({ data: { user: { result: {} } } }));
     await expect(
-      api(missing as unknown as typeof globalThis.fetch, resolver(noOptionalMetadata)).addMember(
-        list,
-        {
-          screenName: "missing",
-        },
-      ),
+      api(fakeFetch(missing), resolver(noOptionalMetadata)).addMember(list, {
+        screenName: "missing",
+      }),
     ).rejects.toMatchObject({ kind: "not-found" });
-    expect(new URL(String(missing.mock.calls[0]?.[0])).searchParams.has("fieldToggles")).toBe(
+    expect(new URL(urlOf(present(missing.mock.calls[0])[0])).searchParams.has("fieldToggles")).toBe(
       false,
     );
 
-    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-      response({ data: { list: {} } }),
-    );
-    await api(fetch as unknown as typeof globalThis.fetch, resolver(noOptionalMetadata)).addMember(
-      list,
-      author,
-    );
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).not.toHaveProperty("fieldToggles");
+    const fetch = vi.fn<FetchImpl>(async () => response({ data: { list: {} } }));
+    await api(fakeFetch(fetch), resolver(noOptionalMetadata)).addMember(list, author);
+    expect(JSON.parse(bodyOf(present(fetch.mock.calls[0])[1]))).not.toHaveProperty("fieldToggles");
 
     const same = resolver(noOptionalMetadata, noOptionalMetadata);
     const stale = vi.fn(async () => response({}, 404));
-    await expect(
-      api(stale as unknown as typeof globalThis.fetch, same).addMember(list, author),
-    ).rejects.toMatchObject({ kind: "unknown" });
+    await expect(api(fakeFetch(stale), same).addMember(list, author)).rejects.toMatchObject({
+      kind: "unknown",
+    });
   });
 });

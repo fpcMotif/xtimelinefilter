@@ -4,6 +4,7 @@ import { createFilterApplier } from "@/content/filter-applier";
 import { FilterAttributes } from "@/content/filter-attributes";
 import { FacetSelectors, Selectors } from "@/content/selectors";
 import { createFilterStore } from "@/core/filter-store";
+import { present, instanceOf } from "@/core/narrow";
 import * as tweetRead from "@/packages/tweet-read";
 
 // Real implementations, recorded calls — lets the fast-path test prove the
@@ -13,17 +14,16 @@ vi.mock("@/packages/tweet-read", { spy: true });
 /** Raw testid values pulled out of the single ADR-0004 selectors table, so no
  * fixture here can silently fork from `src/content/selectors.ts`. */
 const testids = (selector: string): string[] =>
-  [...selector.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]!);
-const testid = (selector: string): string => testids(selector)[0]!;
+  [...selector.matchAll(/data-testid="([^"]+)"/g)].map((m) => present(m[1]));
+const testid = (selector: string): string => present(testids(selector)[0]);
 
 const CELL_TESTID = testid(Selectors.CELL);
 const TWEET_TESTID = testid(Selectors.TWEET);
 const TWEET_TEXT_TESTID = testid(Selectors.TWEET_TEXT);
 const SOCIAL_CONTEXT_TESTID = testid(Selectors.SOCIAL_CONTEXT);
-const [VIDEO_PLAYER_TESTID, VIDEO_COMPONENT_TESTID] = testids(FacetSelectors.VIDEO) as [
-  string,
-  string,
-];
+const VIDEO_TESTIDS = testids(FacetSelectors.VIDEO);
+const VIDEO_PLAYER_TESTID = present(VIDEO_TESTIDS[0]);
+const VIDEO_COMPONENT_TESTID = present(VIDEO_TESTIDS[1]);
 const LIKED_TESTID = testid(FacetSelectors.LIKED); // "unlike" — the liked-state testid
 
 /** A bare cellInnerDiv, undecorated — callers fill in its content. */
@@ -62,7 +62,7 @@ function addCell(
   return cell;
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const articleOf = (cell: Element) => cell.querySelector(Selectors.TWEET) as Element;
+const articleOf = (cell: Element) => instanceOf(Element, cell.querySelector(Selectors.TWEET));
 
 describe("createFilterApplier", () => {
   it("collapses a non-matching cell to a reversible stub (not display:none)", () => {
@@ -76,7 +76,7 @@ describe("createFilterApplier", () => {
     applier.classify(articleOf(cell));
 
     expect(applier.isStubbed(cell)).toBe(true);
-    expect((cell as HTMLElement).style.display).not.toBe("none");
+    expect(instanceOf(HTMLElement, cell).style.display).not.toBe("none");
     const stub = cell.querySelector(`[${FilterAttributes.STUB}]`);
     expect(stub?.textContent?.toLowerCase()).toContain("hidden");
     expect(stub?.textContent?.toLowerCase()).toContain("show");
@@ -141,7 +141,7 @@ describe("createFilterApplier", () => {
     applier.classify(articleOf(cell));
     expect(applier.isStubbed(cell)).toBe(true);
 
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(applier.isStubbed(cell)).toBe(false);
 
     applier.reapplyAll(); // must respect the explicit show override
@@ -156,7 +156,7 @@ describe("createFilterApplier", () => {
     const cell = addCell(root, "en");
     const applier = createFilterApplier({ store, root, inScope: () => true });
     applier.classify(articleOf(cell));
-    const stub = cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement;
+    const stub = instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`));
 
     const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
     stub.dispatchEvent(event);
@@ -174,7 +174,7 @@ describe("createFilterApplier", () => {
     const cell = addCell(root, "en");
     const applier = createFilterApplier({ store, root, inScope: () => true });
     applier.classify(articleOf(cell));
-    const stub = cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement;
+    const stub = instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`));
 
     const event = new KeyboardEvent("keydown", {
       key: "ArrowDown",
@@ -295,12 +295,12 @@ describe("createFilterApplier", () => {
     expect(applier.isStubbed(cell)).toBe(true);
 
     // The user un-hides THIS post via its stub.
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(applier.isStubbed(cell)).toBe(false);
 
     // X recycles the cell for a different article with identical visible text.
     const previous = articleOf(cell);
-    const replacement = previous.cloneNode(true) as Element;
+    const replacement = instanceOf(Element, previous.cloneNode(true));
     previous.replaceWith(replacement);
     applier.classify(replacement);
 
@@ -317,15 +317,16 @@ describe("createFilterApplier", () => {
     const applier = createFilterApplier({ store, root, inScope: () => true });
 
     applier.classify(articleOf(cell));
-    const oldStub = cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement;
+    const oldStub = instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`));
 
     // X keeps the cell and its filtered marker, but replaces its article.
     const previous = articleOf(cell);
-    const replacement = previous.cloneNode(true) as Element;
-    replacement.querySelector(Selectors.TWEET_TEXT)!.textContent = "a different hidden tweet";
+    const replacement = instanceOf(Element, previous.cloneNode(true));
+    present(replacement.querySelector(Selectors.TWEET_TEXT)).textContent =
+      "a different hidden tweet";
     previous.replaceWith(replacement);
     applier.classify(replacement);
-    const newStub = cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement;
+    const newStub = instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`));
 
     expect(newStub).not.toBe(oldStub);
     expect(oldStub.isConnected).toBe(false);
@@ -454,7 +455,8 @@ describe("createFilterApplier", () => {
 
     // `closest` is undefined → the first `article.closest(...)` throws, then the
     // catch's optional `article.closest?.(...)` short-circuits to undefined (no cell).
-    const bogus = { closest: undefined } as unknown as Element;
+    const bogus = document.createElement("div");
+    Object.defineProperty(bogus, "closest", { value: undefined });
     expect(() => applier.classify(bogus)).not.toThrow();
   });
 
@@ -473,11 +475,11 @@ describe("createFilterApplier", () => {
     expect(applier.isStubbed(cell)).toBe(true); // a photo-only post under "video only" → hidden
 
     // No permalink means the exact article node is the fallback identity.
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(applier.isStubbed(cell)).toBe(false);
 
     const previous = articleOf(cell);
-    const replacement = previous.cloneNode(true) as Element;
+    const replacement = instanceOf(Element, previous.cloneNode(true));
     previous.replaceWith(replacement);
     applier.classify(replacement);
     expect(applier.isStubbed(cell)).toBe(true);
@@ -551,12 +553,12 @@ describe("createFilterApplier", () => {
     applier.classify(articleOf(cell));
     expect(applier.isStubbed(cell)).toBe(true);
 
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(cell.hasAttribute("data-lasso-show")).toBe(true);
 
     const previous = articleOf(cell);
-    const replacement = previous.cloneNode(true) as Element;
-    replacement.querySelector(Selectors.TWEET_TEXT)!.textContent = "replacement article";
+    const replacement = instanceOf(Element, previous.cloneNode(true));
+    present(replacement.querySelector(Selectors.TWEET_TEXT)).textContent = "replacement article";
     previous.replaceWith(replacement);
     applier.classify(replacement); // same status id → override survives node replacement
     expect(applier.isStubbed(cell)).toBe(false);
@@ -740,8 +742,8 @@ describe("createFilterApplier", () => {
         `</article>` +
         `</article>`;
       root.appendChild(cell);
-      const [host, quoted] = [...cell.querySelectorAll(Selectors.TWEET)] as [Element, Element];
-      return { cell, host, quoted };
+      const articles = [...cell.querySelectorAll(Selectors.TWEET)];
+      return { cell, host: present(articles[0]), quoted: present(articles[1]) };
     }
 
     it("keeps the verdict of the host when the scanner also reports the quoted article", () => {
@@ -766,7 +768,7 @@ describe("createFilterApplier", () => {
       const applier = createFilterApplier({ store, root, inScope: () => true });
       applier.classify(host);
       expect(applier.isStubbed(cell)).toBe(true);
-      (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+      instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
       expect(applier.isStubbed(cell)).toBe(false);
 
       const player = document.createElement("div");
@@ -805,7 +807,7 @@ describe("createFilterApplier", () => {
     const applier = createFilterApplier({ store, root, inScope: () => true });
 
     applier.classify(articleOf(cell));
-    (cell.querySelector(`[${FilterAttributes.STUB}]`) as HTMLElement).click();
+    instanceOf(HTMLElement, cell.querySelector(`[${FilterAttributes.STUB}]`)).click();
     expect(cell.hasAttribute("data-lasso-show")).toBe(true);
 
     applier.restoreAll();

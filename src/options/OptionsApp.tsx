@@ -7,6 +7,7 @@ import { type Coach, createCoach } from "@/core/coach";
 import { createFilterStore, type FilterStore } from "@/core/filter-store";
 import { detectPlatform, keycaps, type Platform } from "@/core/keycaps";
 import { readCachedCatalog } from "@/core/list-cache";
+import { present } from "@/core/narrow";
 import { requestLassoDataClear, type ClearDataResponse } from "@/core/protocol";
 import { type BackendStrategy, createSettings, type SettingsStore } from "@/core/settings";
 import { PRIVACY_LINE } from "@/core/strings";
@@ -44,6 +45,9 @@ export const ACTIVATION_COPY = {
   auto: "On every visit (default)",
   "on-demand": "Only when I use the toolbar or press c",
 } as const;
+
+const ACTIVATIONS = ["auto", "on-demand"] as const;
+const BACKENDS: BackendStrategy[] = ["dom", "rest", "graphql"];
 
 export const BACKEND_COPY: Record<BackendStrategy, { title: string; detail: string }> = {
   dom: {
@@ -860,7 +864,7 @@ export function OptionsApp({
       },
       { rootMargin: "-15% 0px -70% 0px" },
     );
-    for (const { target } of RAIL) io.observe(document.getElementById(target)!);
+    for (const { target } of RAIL) io.observe(present(document.getElementById(target), target));
     const releaseJump = () => {
       railJump.current = false;
     };
@@ -1027,7 +1031,7 @@ export function OptionsApp({
             aria-labelledby="activation-title"
             {...stylex.props(styles.colGap2)}
           >
-            {(Object.keys(ACTIVATION_COPY) as Array<keyof typeof ACTIVATION_COPY>).map((value) => (
+            {ACTIVATIONS.map((value) => (
               <RadioCard
                 key={value}
                 name="activation"
@@ -1050,7 +1054,7 @@ export function OptionsApp({
             aria-labelledby="connection-title"
             {...stylex.props(styles.colGap2)}
           >
-            {(Object.keys(BACKEND_COPY) as BackendStrategy[]).map((value) => (
+            {BACKENDS.map((value) => (
               <RadioCard
                 key={value}
                 name="backend"
@@ -1073,7 +1077,7 @@ export function OptionsApp({
                 : ""
             }
             onChange={(e) => {
-              const value = (e.currentTarget as HTMLSelectElement).value;
+              const value = e.currentTarget.value;
               const separator = value.indexOf(":");
               save({
                 defaultList:
@@ -1250,7 +1254,7 @@ export function OptionsApp({
                 placeholder="https://your-app.convex.cloud"
                 value={mirrorDraft.url}
                 onChange={(e) => {
-                  const value = (e.currentTarget as HTMLInputElement).value;
+                  const value = e.currentTarget.value;
                   setMirrorDraft((draft) => ({ ...draft, url: value }));
                   setMirrorTest("idle");
                   const raw = value.trim();
@@ -1282,7 +1286,7 @@ export function OptionsApp({
                 placeholder="matches LASSO_DEVICE_KEY"
                 value={mirrorDraft.deviceKey}
                 onChange={(e) => {
-                  const value = (e.currentTarget as HTMLInputElement).value;
+                  const value = e.currentTarget.value;
                   setMirrorDraft((draft) => ({ ...draft, deviceKey: value }));
                   setMirrorTest("idle");
                   patchSync({ convexDeviceKey: value.trim() || undefined });

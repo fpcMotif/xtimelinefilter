@@ -9,6 +9,7 @@ import {
   rotateCacheObservationClock,
   type CacheObservation,
 } from "@/core/cache-observation";
+import { present } from "@/core/narrow";
 import { createSelectionStore } from "@/core/selection-store";
 import {
   isReactiveStorageKey,
@@ -151,7 +152,7 @@ describe("undo invariants", () => {
           } else if (step.op === "handle") {
             const handle = handles[step.index];
             if (!handle) continue;
-            const entry = model[step.index]!;
+            const entry = present(model[step.index]);
             const before = runs.length;
             expect(handle.run()).toBe(!entry.spent);
             if (!entry.spent) {
@@ -165,11 +166,11 @@ describe("undo invariants", () => {
             expect(registry.trigger()).toBe(target !== null);
             if (target !== null) {
               expect(runs.slice(before)).toEqual([target]);
-              model[target]!.spent = true;
+              present(model[target]).spent = true;
               latest = null;
             } else expect(runs.length).toBe(before);
           } else {
-            if (latest !== null) model[latest]!.spent = true;
+            if (latest !== null) present(model[latest]).spent = true;
             latest = null;
             registry.disarm();
           }
@@ -189,7 +190,7 @@ describe("cache-observation invariants", () => {
         let previous: CacheObservation | null = null;
         let mint = 0;
         for (let i = 0; i < steps; i += 1) {
-          const next = beginCacheObservation(clock, () => UUIDS[mint++ % UUIDS.length]!);
+          const next = beginCacheObservation(clock, () => present(UUIDS[mint++ % UUIDS.length]));
           if (previous && previous.epoch === next.observation.epoch) {
             expect(compareCacheObservations(previous, next.observation)).toBe(-1);
           }
@@ -207,7 +208,7 @@ describe("cache-observation invariants", () => {
         const ab = compareCacheObservations(a, b);
         const ba = compareCacheObservations(b, a);
         if (a.epoch !== b.epoch) expect(ab).toBeNull();
-        else expect(ab).toBe(ba === 0 ? 0 : (-ba! as -1 | 1));
+        else expect(ab).toBe(ba === null ? null : ba === 0 ? 0 : ba === 1 ? -1 : 1);
         expect(compareCacheObservations(a, a)).toBe(0);
       }),
     );
@@ -217,7 +218,7 @@ describe("cache-observation invariants", () => {
     const seq = fc.nat({ max: 6 });
     fc.assert(
       fc.property(seq, seq, seq, (clockSeq, storedSeq, attemptSeq) => {
-        const epoch = UUIDS[0]!;
+        const epoch = present(UUIDS[0]);
         const clock = { epoch, sequence: clockSeq };
         const decision = decideCacheObservation(
           clock,
@@ -225,7 +226,9 @@ describe("cache-observation invariants", () => {
           { epoch, sequence: attemptSeq },
         );
         if (storedSeq <= clockSeq && attemptSeq < storedSeq) expect(decision).toBe("existing");
-        const rotated = rotateCacheObservationClock({ schema: 1, ...clock }, () => UUIDS[1]!);
+        const rotated = rotateCacheObservationClock({ schema: 1, ...clock }, () =>
+          present(UUIDS[1]),
+        );
         expect(
           decideCacheObservation(
             rotated,

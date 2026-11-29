@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { render } from "@testing-library/preact";
 
 import { DEFAULT_KEYMAP } from "@/content/keyboard";
+import { instanceOf } from "@/core/narrow";
 import { UI_LAYER } from "@/ui/layers";
 import { ShortcutsSheet } from "@/ui/ShortcutsSheet";
 
@@ -32,7 +33,7 @@ describe("ShortcutsSheet — renders from the LIVE keymap (story beat 5)", () =>
     const { getByRole } = render(
       <ShortcutsSheet keymap={DEFAULT_KEYMAP} platform="other" onClose={() => {}} />,
     );
-    const backdrop = getByRole("dialog").parentElement as HTMLElement;
+    const backdrop = instanceOf(HTMLElement, getByRole("dialog").parentElement);
     expect(Number(backdrop.style.zIndex)).toBe(UI_LAYER.modal);
   });
 

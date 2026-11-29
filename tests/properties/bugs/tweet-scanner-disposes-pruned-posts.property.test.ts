@@ -4,6 +4,7 @@ import * as fc from "fast-check";
 
 import { Selectors } from "@/content/selectors";
 import { createTweetScanner } from "@/content/tweet-scanner";
+import { present } from "@/core/narrow";
 
 type Step =
   | { kind: "mount"; cell: number }
@@ -32,7 +33,7 @@ const step: fc.Arbitrary<Step> = fc.oneof(
 function tweetCell(index: number): { cell: HTMLElement; article: Element } {
   const cell = document.createElement("div");
   cell.innerHTML = `<article data-testid="tweet" role="article"><div data-testid="User-Name"><a href="/user${index}/status/${index + 1}"><time>1h</time></a></div></article>`;
-  return { cell, article: cell.querySelector("article")! };
+  return { cell, article: present(cell.querySelector("article")) };
 }
 
 function lifecycleProperty(create: ScannerFactory) {
@@ -59,7 +60,7 @@ function lifecycleProperty(create: ScannerFactory) {
           check();
           continue;
         }
-        const { cell } = cells[next.cell]!;
+        const { cell } = present(cells[next.cell]);
         if (next.kind === "mount" && !root.contains(cell)) root.appendChild(cell);
         if (next.kind === "unmount" && root.contains(cell)) cell.remove();
         if (next.kind === "move" && root.contains(cell)) root.appendChild(cell);

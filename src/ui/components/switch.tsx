@@ -103,7 +103,7 @@ export function Switch({
         {...(label ? { "aria-label": label } : {})}
         {...(describedBy ? { "aria-describedby": describedBy } : {})}
         checked={checked}
-        onChange={(e) => onChange((e.currentTarget as HTMLInputElement).checked)}
+        onChange={(e) => onChange(e.currentTarget.checked)}
         {...inputProps}
         class={inputProps.className}
       />

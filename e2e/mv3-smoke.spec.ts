@@ -23,7 +23,7 @@ const X_FIXTURE = `<!doctype html>
 
 type ExecutionContext = {
   id: number;
-  auxData?: { frameId?: string; isDefault?: boolean; type?: string };
+  auxData?: Record<string, unknown>;
 };
 
 const wait = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
@@ -53,7 +53,8 @@ async function isolatedExtensionContext(
           }),
       )
     ).filter((contextId): contextId is number => contextId !== null);
-    if (matching.length === 1) return matching[0]!;
+    const [only] = matching;
+    if (matching.length === 1 && only !== undefined) return only;
     await wait(50);
   }
 
@@ -82,7 +83,14 @@ async function contentStorageReadability(
     })).then(([local, sync]) => ({ local, sync }))`,
   });
 
-  return result.result.value as { local: "blocked" | "readable"; sync: "blocked" | "readable" };
+  const value: unknown = result.result.value;
+  const access = (key: string): "blocked" | "readable" => {
+    const status: unknown =
+      typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+    if (status === "blocked" || status === "readable") return status;
+    throw new Error(`Unexpected storage probe result for ${key}`);
+  };
+  return { local: access("local"), sync: access("sync") };
 }
 
 test("MV3 build loads its worker and injects content on local X", async () => {
@@ -105,7 +113,9 @@ test("MV3 build loads its worker and injects content on local X", async () => {
     const options = await context.newPage();
     await options.goto(`${extensionOrigin}/src/options/index.html`);
     const protocol = await options.evaluate(async () => {
-      const settings = await chrome.runtime.sendMessage({
+      const field = (value: unknown, key: string): unknown =>
+        typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
+      const settings: unknown = await chrome.runtime.sendMessage({
         type: "lasso:settings",
         operation: "read",
       });
@@ -116,31 +126,38 @@ test("MV3 build loads its worker and injects content on local X", async () => {
       // Declared INSIDE the page evaluate on purpose: the outer scope is Node,
       // not the page, so this cannot be hoisted.
       // oxlint-disable-next-line unicorn/consistent-function-scoping
-      const send = (message: Record<string, unknown>) =>
-        chrome.runtime.sendMessage({ type: "lasso:collections", ...message });
-      const token = async () => (await send({ operation: "begin" })).token;
+      const send = async (message: Record<string, unknown>): Promise<unknown> => {
+        const reply: unknown = await chrome.runtime.sendMessage({
+          type: "lasso:collections",
+          ...message,
+        });
+        return reply;
+      };
+      const token = async (): Promise<unknown> =>
+        field(await send({ operation: "begin" }), "token");
       const created = await send({
         operation: "create-folder",
         name: "Smoke",
         token: await token(),
       });
+      const folderId = field(field(created, "folder"), "folderId");
       const saved = await send({
         operation: "save-post",
-        folderId: created.folder.folderId,
+        folderId,
         token: await token(),
         capture: { statusId: "1", permalink: "https://x.com/jack/status/1", media: [] },
       });
       const again = await send({
         operation: "save-post",
-        folderId: created.folder.folderId,
+        folderId,
         token: await token(),
         capture: { statusId: "1", permalink: "https://x.com/jack/status/1", media: [] },
       });
       const counts = await send({ operation: "counts" });
       const databasesBefore = (await indexedDB.databases()).map((entry) => entry.name);
 
-      const cleared = await chrome.runtime.sendMessage({ type: "lasso:clear-data" });
-      const afterClear = await chrome.runtime.sendMessage({
+      const cleared: unknown = await chrome.runtime.sendMessage({ type: "lasso:clear-data" });
+      const afterClear: unknown = await chrome.runtime.sendMessage({
         type: "lasso:settings",
         operation: "read",
       });
@@ -200,7 +217,7 @@ test("MV3 build loads its worker and injects content on local X", async () => {
     const cdp = await context.newCDPSession(page);
     const executionContexts = new Map<number, ExecutionContext>();
     cdp.on("Runtime.executionContextCreated", ({ context: createdContext }) => {
-      executionContexts.set(createdContext.id, createdContext as ExecutionContext);
+      executionContexts.set(createdContext.id, createdContext);
     });
     cdp.on("Runtime.executionContextDestroyed", ({ executionContextId }) => {
       executionContexts.delete(executionContextId);
@@ -238,14 +255,15 @@ test("MV3 build loads its worker and injects content on local X", async () => {
     // this transition to the existing content script; no reload may be needed.
     const filterPage = await context.newPage();
     await filterPage.goto(`${extensionOrigin}/src/options/index.html`);
-    const filterSet = await filterPage.evaluate(async () =>
-      chrome.runtime.sendMessage({
+    const filterSet: unknown = await filterPage.evaluate(async () => {
+      const reply: unknown = await chrome.runtime.sendMessage({
         type: "lasso:filter",
         operation: "command",
         defaultLanguages: [],
         command: { type: "set-mode", id: "kind:text", mode: "hide" },
-      }),
-    );
+      });
+      return reply;
+    });
     expect(filterSet).toMatchObject({ ok: true, state: { criteria: { "kind:text": "hide" } } });
     await filterPage.close();
 
@@ -282,9 +300,10 @@ test("MV3 build loads its worker and injects content on local X", async () => {
     // earlier worker/storage smoke, rather than relying only on temp-dir cleanup.
     const clearPage = await context.newPage();
     await clearPage.goto(`${extensionOrigin}/src/options/index.html`);
-    const filterCleared = await clearPage.evaluate(() =>
-      chrome.runtime.sendMessage({ type: "lasso:clear-data" }),
-    );
+    const filterCleared: unknown = await clearPage.evaluate(async () => {
+      const reply: unknown = await chrome.runtime.sendMessage({ type: "lasso:clear-data" });
+      return reply;
+    });
     expect(filterCleared).toEqual({ localCleared: true, syncCleared: true });
     await clearPage.close();
   } finally {

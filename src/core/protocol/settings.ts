@@ -1,5 +1,4 @@
 import {
-  CLEARABLE_SETTINGS_KEYS,
   MAX_CONVEX_DEVICE_KEY_LENGTH,
   MAX_CONVEX_URL_LENGTH,
   MAX_MIRROR_CONFIG_ID_LENGTH,
@@ -141,24 +140,37 @@ export function isSettingsRequest(msg: unknown): msg is SettingsRequest {
 }
 
 export function encodeSettingsPatch(patch: SettingsPatch): SettingsWirePatch {
-  const source = patch as Record<string, unknown>;
-  const wire: Record<string, unknown> = {};
-  for (const key of PATCH_KEYS) {
-    if (!has(source, key)) continue;
-    const value = source[key];
-    wire[key] = CLEARABLE_SETTINGS_KEYS.has(key) ? (value ?? null) : value;
-  }
-  return wire as SettingsWirePatch;
+  const source: Readonly<Record<string, unknown>> = patch;
+  const wire: SettingsWirePatch = {};
+  if (has(source, "backend")) wire.backend = patch.backend;
+  if (has(source, "defaultList")) wire.defaultList = patch.defaultList ?? null;
+  if (has(source, "defaultListId")) wire.defaultListId = patch.defaultListId ?? null;
+  if (has(source, "defaultFolderId")) wire.defaultFolderId = patch.defaultFolderId ?? null;
+  if (has(source, "activation")) wire.activation = patch.activation;
+  if (has(source, "highContrast")) wire.highContrast = patch.highContrast;
+  if (has(source, "convexUrl")) wire.convexUrl = patch.convexUrl ?? null;
+  if (has(source, "convexDeviceKey")) wire.convexDeviceKey = patch.convexDeviceKey ?? null;
+  if (has(source, "surfaces")) wire.surfaces = patch.surfaces;
+  if (has(source, "pillPosition")) wire.pillPosition = patch.pillPosition;
+  if (has(source, "paletteHotkey")) wire.paletteHotkey = patch.paletteHotkey;
+  return wire;
 }
 
-export function decodeSettingsPatch(patch: SettingsWirePatch): SettingsPatch {
-  const wire = patch as Record<string, unknown>;
-  const decoded: Record<string, unknown> = {};
-  for (const key of PATCH_KEYS) {
-    if (!has(wire, key)) continue;
-    decoded[key] = CLEARABLE_SETTINGS_KEYS.has(key) && wire[key] === null ? undefined : wire[key];
-  }
-  return decoded as SettingsPatch;
+export function decodeSettingsPatch(wire: SettingsWirePatch): SettingsPatch {
+  const source: Readonly<Record<string, unknown>> = wire;
+  const decoded: SettingsPatch = {};
+  if (has(source, "backend")) decoded.backend = wire.backend;
+  if (has(source, "defaultList")) decoded.defaultList = wire.defaultList ?? undefined;
+  if (has(source, "defaultListId")) decoded.defaultListId = wire.defaultListId ?? undefined;
+  if (has(source, "defaultFolderId")) decoded.defaultFolderId = wire.defaultFolderId ?? undefined;
+  if (has(source, "activation")) decoded.activation = wire.activation;
+  if (has(source, "highContrast")) decoded.highContrast = wire.highContrast;
+  if (has(source, "convexUrl")) decoded.convexUrl = wire.convexUrl ?? undefined;
+  if (has(source, "convexDeviceKey")) decoded.convexDeviceKey = wire.convexDeviceKey ?? undefined;
+  if (has(source, "surfaces")) decoded.surfaces = wire.surfaces;
+  if (has(source, "pillPosition")) decoded.pillPosition = wire.pillPosition;
+  if (has(source, "paletteHotkey")) decoded.paletteHotkey = wire.paletteHotkey;
+  return decoded;
 }
 
 const optionalString = (value: Record<string, unknown>, key: string, max: number): boolean =>

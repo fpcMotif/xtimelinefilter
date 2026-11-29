@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { fakeFetch } from "@tests/helpers/fakes";
+
 import type { GraphqlOperationCatalog } from "@/packages/x-client/graphql-contract";
 import {
   createGraphqlCatalogResolver,
@@ -55,12 +57,13 @@ const bundle = [
 ].join(",");
 const html = `<script src="${MAIN}"></script>`;
 const htmlWithChunk = `${html}<script>.u=e=>""+(({1:"bundle.LoggedInMain"})[e]||e)+"."+({1:"abc"})[e]+"a.js"</script>`;
+const urlOf = (input: string | URL | Request): string =>
+  input instanceof Request ? input.url : String(input);
 const fetcher = (map: Record<string, string>) =>
-  vi.fn(async (input: RequestInfo | URL) => {
-    const body = map[String(input)];
+  vi.fn(async (input: string | URL | Request) => {
+    const body = map[urlOf(input)];
     return body === undefined ? new Response("missing", { status: 404 }) : new Response(body);
   });
-const asFetch = (value: unknown): typeof fetch => value as typeof fetch;
 const seed = async (cache: GraphqlCatalogCache, entry: GraphqlCatalogCacheEntry): Promise<void> => {
   await cache.write(entry, await cache.begin());
 };
@@ -77,7 +80,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({});
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache,
         fallback: FALLBACK,
         now: () => 11,
@@ -102,7 +105,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({});
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache,
         fallback: FALLBACK,
         now: () => 11,
@@ -118,7 +121,7 @@ describe("GraphqlCatalogResolver", () => {
   it("memoizes fallback after an unsuccessful scrape", async () => {
     const fetch = fetcher({ [HOME]: "<html/>" });
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetch),
+      fetch: fakeFetch(fetch),
       cache: createMemoryCatalogCache(),
       fallback: FALLBACK,
     });
@@ -130,7 +133,7 @@ describe("GraphqlCatalogResolver", () => {
   it("replaces IDs only; fallback booleans remain authoritative", async () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetch),
+      fetch: fakeFetch(fetch),
       cache: createMemoryCatalogCache(),
       fallback: FALLBACK,
     });
@@ -151,7 +154,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: quoted });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -163,7 +166,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: `${decoy};${bundle}` });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -179,7 +182,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: `${regexes};${bundle}` });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -191,7 +194,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: htmlWithChunk, [MAIN]: bundle, [CHUNK]: conflict });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -203,7 +206,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: htmlWithChunk, [MAIN]: bundle, [CHUNK]: duplicate });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -225,7 +228,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: text });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -237,7 +240,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: `${bundle}/*` });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache,
         fallback: FALLBACK,
       }).resolve(),
@@ -252,7 +255,7 @@ describe("GraphqlCatalogResolver", () => {
       const fetch = fetcher({ [HOME]: html, [MAIN]: text });
       await expect(
         createGraphqlCatalogResolver({
-          fetch: asFetch(fetch),
+          fetch: fakeFetch(fetch),
           cache: createMemoryCatalogCache(),
           fallback: FALLBACK,
         }).resolve(),
@@ -273,7 +276,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: live });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback,
       }).resolve(),
@@ -291,7 +294,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache,
         fallback: FALLBACK,
         now: () => 10,
@@ -313,7 +316,7 @@ describe("GraphqlCatalogResolver", () => {
     });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
         maxEntryBundleFetches: 2,
@@ -327,7 +330,7 @@ describe("GraphqlCatalogResolver", () => {
     await seed(cache, { catalog: FALLBACK, fetchedAt: 10 });
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetch),
+      fetch: fakeFetch(fetch),
       cache,
       fallback: FALLBACK,
       now: () => 11,
@@ -388,8 +391,8 @@ describe("GraphqlCatalogResolver", () => {
           ["withPayments", "withAuxiliaryUserLabels"],
         ),
       ].join(",");
-    const fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = urlOf(input);
       if (url === HOME) {
         const source = homes++ === 0 ? oldUrl : newUrl;
         return new Response(`<script src="${source}"></script>`);
@@ -399,7 +402,7 @@ describe("GraphqlCatalogResolver", () => {
       return new Response("missing", { status: 404 });
     });
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetch),
+      fetch: fakeFetch(fetch),
       cache: createMemoryCatalogCache(),
       fallback: FALLBACK,
     });
@@ -418,8 +421,8 @@ describe("GraphqlCatalogResolver", () => {
     const oldUrl = "https://abs.twimg.com/responsive-web/client-web/main.cccccccc.js";
     const oldBody = deferred<string>();
     let homes = 0;
-    const fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = urlOf(input);
       if (url === HOME) {
         homes += 1;
         return new Response(homes === 1 ? `<script src="${oldUrl}"></script>` : "<html/>");
@@ -428,7 +431,7 @@ describe("GraphqlCatalogResolver", () => {
       return new Response("missing", { status: 404 });
     });
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetch),
+      fetch: fakeFetch(fetch),
       cache: createMemoryCatalogCache(),
       fallback: FALLBACK,
     });
@@ -456,7 +459,7 @@ describe("GraphqlCatalogResolver", () => {
       write: (entry, token) => store.write(entry, token),
     };
     const resolver = createGraphqlCatalogResolver({
-      fetch: asFetch(fetcher({ [HOME]: html, [MAIN]: bundle })),
+      fetch: fakeFetch(fetcher({ [HOME]: html, [MAIN]: bundle })),
       cache,
       fallback: FALLBACK,
       now: () => 11,
@@ -484,7 +487,11 @@ describe("GraphqlCatalogResolver", () => {
     };
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     await expect(
-      createGraphqlCatalogResolver({ fetch: asFetch(fetch), cache, fallback: FALLBACK }).resolve(),
+      createGraphqlCatalogResolver({
+        fetch: fakeFetch(fetch),
+        cache,
+        fallback: FALLBACK,
+      }).resolve(),
     ).resolves.toEqual(LIVE);
   });
 
@@ -499,7 +506,7 @@ describe("GraphqlCatalogResolver", () => {
 
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -512,7 +519,7 @@ describe("GraphqlCatalogResolver", () => {
 
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -533,7 +540,7 @@ describe("GraphqlCatalogResolver", () => {
       const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
       await expect(
         createGraphqlCatalogResolver({
-          fetch: asFetch(fetch),
+          fetch: fakeFetch(fetch),
           cache,
           fallback: FALLBACK,
           now: () => 2,
@@ -544,7 +551,7 @@ describe("GraphqlCatalogResolver", () => {
 
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetcher({})),
+        fetch: fakeFetch(fetcher({})),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -557,13 +564,13 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: chunks, [MAIN]: bundle, [loggedIn]: bundle });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
         maxChunkFetches: 1,
       }).resolve(),
     ).resolves.toEqual(LIVE);
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HOME, MAIN, loggedIn]);
+    expect(fetch.mock.calls.map(([input]) => urlOf(input))).toEqual([HOME, MAIN, loggedIn]);
   });
 
   it("survives a write failure after a successful scrape", async () => {
@@ -576,7 +583,11 @@ describe("GraphqlCatalogResolver", () => {
     };
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     await expect(
-      createGraphqlCatalogResolver({ fetch: asFetch(fetch), cache, fallback: FALLBACK }).resolve(),
+      createGraphqlCatalogResolver({
+        fetch: fakeFetch(fetch),
+        cache,
+        fallback: FALLBACK,
+      }).resolve(),
     ).resolves.toEqual(LIVE);
   });
 
@@ -597,7 +608,7 @@ describe("GraphqlCatalogResolver", () => {
       const fetch = fetcher({ [HOME]: html, [MAIN]: `${prefix}${bundle}` });
       await expect(
         createGraphqlCatalogResolver({
-          fetch: asFetch(fetch),
+          fetch: fakeFetch(fetch),
           cache: createMemoryCatalogCache(),
           fallback: FALLBACK,
         }).resolve(),
@@ -620,7 +631,7 @@ describe("GraphqlCatalogResolver", () => {
       const fetch = fetcher({ [HOME]: html, [MAIN]: text });
       await expect(
         createGraphqlCatalogResolver({
-          fetch: asFetch(fetch),
+          fetch: fakeFetch(fetch),
           cache: createMemoryCatalogCache(),
           fallback: FALLBACK,
         }).resolve(),
@@ -643,7 +654,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: `${invalid};${bundle}` });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -658,7 +669,11 @@ describe("GraphqlCatalogResolver", () => {
     };
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     await expect(
-      createGraphqlCatalogResolver({ fetch: asFetch(fetch), cache, fallback: FALLBACK }).resolve(),
+      createGraphqlCatalogResolver({
+        fetch: fakeFetch(fetch),
+        cache,
+        fallback: FALLBACK,
+      }).resolve(),
     ).resolves.toEqual(LIVE);
   });
 
@@ -666,7 +681,7 @@ describe("GraphqlCatalogResolver", () => {
     const fetch = fetcher({ [HOME]: html, [MAIN]: `m.exports={x:   "y"};)${bundle}` });
     await expect(
       createGraphqlCatalogResolver({
-        fetch: asFetch(fetch),
+        fetch: fakeFetch(fetch),
         cache: createMemoryCatalogCache(),
         fallback: FALLBACK,
       }).resolve(),
@@ -684,7 +699,11 @@ describe("GraphqlCatalogResolver", () => {
     };
     const fetch = fetcher({ [HOME]: html, [MAIN]: bundle });
     await expect(
-      createGraphqlCatalogResolver({ fetch: asFetch(fetch), cache, fallback: FALLBACK }).resolve(),
+      createGraphqlCatalogResolver({
+        fetch: fakeFetch(fetch),
+        cache,
+        fallback: FALLBACK,
+      }).resolve(),
     ).resolves.toEqual(LIVE);
   });
 });

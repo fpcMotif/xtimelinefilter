@@ -35,20 +35,22 @@ export interface CriterionDef {
   matches(facets: Facets, state: FilterState): boolean;
 }
 
-const KIND_MATCHERS: Record<string, (f: Facets) => boolean> = {
-  text: (f) => f.hasText && !f.hasPhoto && !f.hasVideo && !f.hasQuote && !f.hasLink,
-  photo: (f) => f.hasPhoto,
-  video: (f) => f.hasVideo,
-  quote: (f) => f.hasQuote,
-  link: (f) => f.hasLink,
-};
+export function isLinkDest(value: unknown): value is LinkDest {
+  return typeof value === "string" && Object.hasOwn(LINK_DEST_LABELS, value);
+}
 
-const KIND: ReadonlyArray<{ value: string; label: string }> = [
-  { value: "text", label: "Text" },
-  { value: "photo", label: "Photo" },
-  { value: "video", label: "Video" },
-  { value: "quote", label: "Quote" },
-  { value: "link", label: "Link" },
+export const LINK_DESTS: readonly LinkDest[] = Object.keys(LINK_DEST_LABELS).filter(isLinkDest);
+
+const KIND: ReadonlyArray<{ value: string; label: string; matches: (f: Facets) => boolean }> = [
+  {
+    value: "text",
+    label: "Text",
+    matches: (f) => f.hasText && !f.hasPhoto && !f.hasVideo && !f.hasQuote && !f.hasLink,
+  },
+  { value: "photo", label: "Photo", matches: (f) => f.hasPhoto },
+  { value: "video", label: "Video", matches: (f) => f.hasVideo },
+  { value: "quote", label: "Quote", matches: (f) => f.hasQuote },
+  { value: "link", label: "Link", matches: (f) => f.hasLink },
 ];
 
 /**
@@ -59,27 +61,23 @@ const KIND: ReadonlyArray<{ value: string; label: string }> = [
  * re-typed by hand across files.
  */
 export const CRITERIA: readonly CriterionDef[] = [
-  ...KIND.map(
-    (k): CriterionDef => ({
-      id: `kind:${k.value}`,
-      family: "kind",
-      group: "Type",
-      label: k.label,
-      short: k.value,
-      matches: KIND_MATCHERS[k.value]!,
-    }),
-  ),
-  ...(Object.keys(LINK_DEST_LABELS) as LinkDest[]).map(
-    (dest): CriterionDef => ({
-      id: `linkDest:${dest}`,
-      family: "linkDest",
-      group: "Links",
-      label: LINK_DEST_LABELS[dest],
-      short: LINK_DEST_LABELS[dest],
-      matches: (f, state) =>
-        f.hasLink && f.linkHosts.some((h) => classifyHost(h, state.linkRules) === dest),
-    }),
-  ),
+  ...KIND.map((k): CriterionDef => ({
+    id: `kind:${k.value}`,
+    family: "kind",
+    group: "Type",
+    label: k.label,
+    short: k.value,
+    matches: k.matches,
+  })),
+  ...LINK_DESTS.map((dest): CriterionDef => ({
+    id: `linkDest:${dest}`,
+    family: "linkDest",
+    group: "Links",
+    label: LINK_DEST_LABELS[dest],
+    short: LINK_DEST_LABELS[dest],
+    matches: (f, state) =>
+      f.hasLink && f.linkHosts.some((h) => classifyHost(h, state.linkRules) === dest),
+  })),
   {
     id: "role:repost",
     family: "role",
@@ -109,13 +107,15 @@ export const CRITERIA_GROUPS: ReadonlyArray<{ group: string; criteria: Criterion
   const order: string[] = [];
   const byGroup = new Map<string, CriterionDef[]>();
   for (const c of CRITERIA) {
-    if (!byGroup.has(c.group)) {
-      byGroup.set(c.group, []);
+    const bucket = byGroup.get(c.group);
+    if (bucket) {
+      bucket.push(c);
+    } else {
+      byGroup.set(c.group, [c]);
       order.push(c.group);
     }
-    byGroup.get(c.group)!.push(c);
   }
-  return order.map((group) => ({ group, criteria: byGroup.get(group)! }));
+  return order.map((group) => ({ group, criteria: byGroup.get(group) ?? [] }));
 })();
 
 /** Catalog lookup by id — the engine's only entry point into criterion matching. */

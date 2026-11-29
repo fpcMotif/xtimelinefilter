@@ -1,6 +1,7 @@
 import type { TweetAuthor } from "@/core/selection-store";
 
 import {
+  GRAPHQL_OPERATION_NAMES,
   isGraphqlQueryId,
   type GraphqlOperationCatalog,
   type GraphqlOperationDescriptor,
@@ -33,7 +34,7 @@ const sameBooleanMap = (left: Record<string, boolean>, right: Record<string, boo
   Object.entries(left).every(([key, value]) => right[key] === value);
 
 const catalogsEqual = (left: GraphqlOperationCatalog, right: GraphqlOperationCatalog): boolean =>
-  (Object.keys(left) as GraphqlOperationName[]).every((op) => {
+  GRAPHQL_OPERATION_NAMES.every((op) => {
     const a = left[op];
     const b = right[op];
     return (
@@ -88,7 +89,8 @@ export class GraphqlXListApi implements XListApi {
         headers: authHeaders(this.getCredentials()),
       });
       const data = await this.requireData(res, "UserByScreenName");
-      const restId = (data as { user?: { result?: { rest_id?: unknown } } }).user?.result?.rest_id;
+      const user = data.user;
+      const restId = isRecord(user) && isRecord(user.result) ? user.result.rest_id : undefined;
       return typeof restId === "string" ? restId : null;
     });
   }
@@ -169,7 +171,7 @@ export class GraphqlXListApi implements XListApi {
     opName: "ListAddMember" | "ListRemoveMember",
   ): Promise<Record<string, unknown>> {
     await this.throwIfCatalogMismatch(res);
-    const partial = await res
+    const partial: unknown = await res
       .clone()
       .json()
       .catch(() => null);
@@ -197,7 +199,7 @@ export class GraphqlXListApi implements XListApi {
   private async throwIfCatalogMismatch(res: Response): Promise<void> {
     if (res.status === 404) throw new CatalogMismatchError();
     if (res.status !== 400) return;
-    const body = await res
+    const body: unknown = await res
       .clone()
       .json()
       .catch(() => null);

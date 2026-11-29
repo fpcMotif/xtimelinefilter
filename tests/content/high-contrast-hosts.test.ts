@@ -19,7 +19,7 @@ function fakeSettings(get = Promise.resolve(DEFAULT_SETTINGS)) {
   const settings: SettingsStore = {
     get: vi.fn(() => get),
     set: vi.fn(),
-    subscribe: vi.fn((cb) => {
+    subscribe: vi.fn((cb: (settings: LassoSettings) => void) => {
       listener = cb;
       return unsubscribe;
     }),

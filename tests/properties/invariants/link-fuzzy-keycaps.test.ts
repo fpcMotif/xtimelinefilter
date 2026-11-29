@@ -6,6 +6,7 @@ import { DEFAULT_KEYMAP } from "@/content/keyboard";
 import { fuzzyRank, fuzzyScore } from "@/core/fuzzy";
 import { keycaps } from "@/core/keycaps";
 import { classifyHost } from "@/core/link-classifier";
+import { present } from "@/core/narrow";
 
 import { LINK_DESTS } from "./arbitraries";
 
@@ -135,7 +136,9 @@ describe("fuzzy invariants", () => {
   test.failing(
     "counterexample: 'Lower = tighter' fails, a scattered match ties a contiguous one",
     () => {
-      expect(fuzzyScore("ab", "a___b")!).toBeGreaterThan(fuzzyScore("ab", "___ab")!);
+      expect(present(fuzzyScore("ab", "a___b"))).toBeGreaterThan(
+        present(fuzzyScore("ab", "___ab")),
+      );
     },
   );
 });

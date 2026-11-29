@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
+
 import { createCoach, DECAY_ASSIGNS, DECAY_MS } from "@/core/coach";
+import * as protocolModule from "@/core/protocol";
 import type { StorageLike } from "@/core/settings";
 
 function memoryArea(seed: Record<string, unknown> = {}): StorageLike {
@@ -38,7 +41,7 @@ describe("createCoach", () => {
   it("uses semantic worker commands when extension messaging is available", async () => {
     const previous = globalThis.chrome;
     const sendMessage = vi.fn(async () => ({ ok: true, result: { kind: "ok" } }));
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
 
     try {
       await createCoach().markOnboarded();
@@ -57,7 +60,7 @@ describe("createCoach", () => {
       ok: true,
       result: { kind: "try-show-tip", show: false },
     }));
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
 
     try {
       const coach = createCoach();
@@ -75,7 +78,7 @@ describe("createCoach", () => {
       .fn()
       .mockRejectedValueOnce(new Error("Extension context invalidated"))
       .mockResolvedValueOnce({ ok: true, result: { kind: "try-show-tip", show: true } });
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
 
     try {
       const coach = createCoach();
@@ -96,7 +99,7 @@ describe("createCoach", () => {
           ? { kind: "try-show-tip", show: false }
           : { kind: "ok" },
     }));
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
 
     try {
       const coach = createCoach();
@@ -125,7 +128,7 @@ describe("createCoach", () => {
         result: { kind: "try-show-tip", show: assignCount < DECAY_ASSIGNS },
       });
     });
-    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
 
     try {
       const coach = createCoach();
@@ -152,14 +155,14 @@ describe("createCoach", () => {
 
   it("fails soft when worker messaging throws synchronously", async () => {
     const previous = globalThis.chrome;
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previous,
       runtime: {
         sendMessage() {
           throw new Error("Extension context invalidated");
         },
       },
-    } as unknown as typeof chrome;
+    });
 
     try {
       const coach = createCoach();
@@ -178,15 +181,15 @@ describe("createCoach", () => {
     const previous = globalThis.chrome;
     try {
       vi.resetModules();
-      vi.doMock("@/core/protocol", async (importOriginal) => ({
-        ...(await importOriginal<typeof import("@/core/protocol")>()),
+      vi.doMock("@/core/protocol", async () => ({
+        ...protocolModule,
         requestCoach: async () => ({ kind: "ok" }),
       }));
       const { createCoach: isolatedCreateCoach } = await import("@/core/coach");
-      globalThis.chrome = {
+      installGlobal("chrome", {
         ...previous,
         runtime: { sendMessage: async () => ({ ok: true, result: { kind: "ok" } }) },
-      } as unknown as typeof chrome;
+      });
       const coach = isolatedCreateCoach();
       await expect(coach.isOnboarded()).resolves.toBe(true);
       await expect(coach.hintsActive()).resolves.toBe(false);
@@ -252,7 +255,8 @@ describe("createCoach", () => {
     expect(await c.tryShowTip("unit")).toBe(true);
     expect(await c.tryShowTip("unit")).toBe(false);
     expect(await c.tryShowTip("post-assign", 4)).toBe(false);
-    expect(await c.tryShowTip("forged-tip" as "unit")).toBe(false);
+    const forged: unknown = Reflect.apply(c.tryShowTip, c, ["forged-tip"]);
+    expect(await forged).toBe(false);
   });
 
   it("tips stop firing once the hint window has decayed", async () => {

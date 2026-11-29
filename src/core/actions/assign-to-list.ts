@@ -117,9 +117,8 @@ async function runMembershipMutation<Success extends "added" | "removed", Failur
   const delayMs = opts.delayMs ?? 700;
   const results: MembershipMutationResult<Success | Failure>[] = [];
 
-  for (let i = 0; i < authors.length; i++) {
+  for (const [i, author] of authors.entries()) {
     if (opts.shouldStop?.()) break;
-    const author = authors[i] as TweetAuthor;
     if (i > 0) await sleep(pace(delayMs, opts)); // pace between attempts, not before the first
     if (opts.shouldStop?.()) break;
     onProgress?.(i + 1, authors.length);

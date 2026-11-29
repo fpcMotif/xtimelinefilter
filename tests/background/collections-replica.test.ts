@@ -73,7 +73,8 @@ function worker(
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
   const token = async (): Promise<CacheObservation> => {
     const response = await run({ type: TYPE, operation: "begin" });
-    return (response as { token: CacheObservation }).token;
+    if ("token" in response) return response.token;
+    throw new TypeError("expected a token response");
   };
   return { lifecycle, local, run, token };
 }
@@ -102,7 +103,8 @@ describe("Collections replica", () => {
       name: "Research",
       token: createToken,
     });
-    const folder = (created as { folder: { folderId: string } }).folder;
+    if (!("folder" in created)) throw new TypeError("expected a folder response");
+    const folder = created.folder;
 
     const saveToken = await first.token();
     await first.run({
@@ -161,24 +163,25 @@ describe("Collections replica", () => {
         operation: "list-folders",
         includeDeleted: false,
       }),
-    ).resolves.toEqual({
+    ).resolves.toMatchObject({
       folders: [
-        expect.objectContaining({
+        {
           folderId: folder.folderId,
           name: "Research",
           deletedAt: null,
-        }),
+        },
       ],
     });
-    await expect(
-      second.run({
-        type: TYPE,
-        operation: "read-folder-page",
-        folderId: folder.folderId,
-        limit: 25,
-        cursor: null,
-      }),
-    ).resolves.toEqual({
+    const pageReply = await second.run({
+      type: TYPE,
+      operation: "read-folder-page",
+      folderId: folder.folderId,
+      limit: 25,
+      cursor: null,
+    });
+    if (!("page" in pageReply)) throw new TypeError("expected a page response");
+    expect(pageReply.page.posts.map((post) => typeof post.capturedAt)).toEqual(["number"]);
+    expect(pageReply).toMatchObject({
       page: {
         posts: [
           {
@@ -188,7 +191,6 @@ describe("Collections replica", () => {
             text: "A durable capture",
             media: [{ kind: "photo", url: "https://pbs.twimg.com/media/a.jpg" }],
             postedAt: "2026-08-02T00:00:00.000Z",
-            capturedAt: expect.any(Number),
             note: "Read this later",
             tags: ["research", "convex"],
           },
@@ -229,7 +231,8 @@ describe("Collections replica", () => {
         name,
         token,
       });
-      return (response as { folder: { folderId: string } }).folder.folderId;
+      if (!("folder" in response)) throw new TypeError("expected a folder response");
+      return response.folder.folderId;
     };
     const first = await createFolder("First");
     const second = await createFolder("Second");
@@ -285,18 +288,20 @@ describe("Collections replica", () => {
       token,
     });
 
-    await expect(installation.run({ type: TYPE, operation: "sync-now" })).resolves.toEqual({
-      replicaStatus: expect.objectContaining({
+    await expect(installation.run({ type: TYPE, operation: "sync-now" })).resolves.toMatchObject({
+      replicaStatus: {
         state: "conflict",
         error: null,
         conflicts: 1,
-      }),
+      },
     });
-    await expect(installation.run({ type: TYPE, operation: "replica-status" })).resolves.toEqual({
-      replicaStatus: expect.objectContaining({
+    await expect(
+      installation.run({ type: TYPE, operation: "replica-status" }),
+    ).resolves.toMatchObject({
+      replicaStatus: {
         state: "conflict",
         conflicts: 1,
-      }),
+      },
     });
   });
 
@@ -324,12 +329,12 @@ describe("Collections replica", () => {
       token,
     });
 
-    await expect(installation.run({ type: TYPE, operation: "sync-now" })).resolves.toEqual({
-      replicaStatus: expect.objectContaining({
+    await expect(installation.run({ type: TYPE, operation: "sync-now" })).resolves.toMatchObject({
+      replicaStatus: {
         state: "conflict",
         conflicts: 1,
         error: null,
-      }),
+      },
     });
   });
 
@@ -392,7 +397,8 @@ describe("Collections replica", () => {
       name: "Available offline",
       token: createToken,
     });
-    const folderId = (created as { folder: { folderId: string } }).folder.folderId;
+    if (!("folder" in created)) throw new TypeError("expected a folder response");
+    const folderId = created.folder.folderId;
 
     const sync = installation.run({ type: TYPE, operation: "sync-now" });
     await pullStarted.promise;
@@ -403,7 +409,7 @@ describe("Collections replica", () => {
         operation: "list-folders",
         includeDeleted: false,
       }),
-    ).resolves.toEqual({ folders: [expect.objectContaining({ folderId })] });
+    ).resolves.toMatchObject({ folders: [{ folderId }] });
     const saveToken = await installation.token();
     await expect(
       installation.run({
@@ -469,7 +475,8 @@ describe("Collections replica", () => {
       name: "Before",
       token: createToken,
     });
-    const folderId = (created as { folder: { folderId: string } }).folder.folderId;
+    if (!("folder" in created)) throw new TypeError("expected a folder response");
+    const folderId = created.folder.folderId;
 
     const sync = installation.run({ type: TYPE, operation: "sync-now" });
     await pullStarted.promise;
@@ -490,18 +497,18 @@ describe("Collections replica", () => {
         operation: "list-folders",
         includeDeleted: false,
       }),
-    ).resolves.toEqual({
-      folders: [expect.objectContaining({ folderId, name: "During sync" })],
+    ).resolves.toMatchObject({
+      folders: [{ folderId, name: "During sync" }],
     });
-    expect(
-      pushed
-        .flat()
-        .flatMap((mutation) =>
-          mutation.entity.kind === "folder" && mutation.entity.value
-            ? [mutation.entity.value.name]
-            : [],
-        ),
-    ).toEqual(expect.arrayContaining(["Before", "During sync"]));
+    const pushedNames = pushed
+      .flat()
+      .flatMap((mutation) =>
+        mutation.entity.kind === "folder" && mutation.entity.value
+          ? [mutation.entity.value.name]
+          : [],
+      );
+    expect(pushedNames).toContain("Before");
+    expect(pushedNames).toContain("During sync");
   });
 
   it("ignores a stalled response after the Convex configuration changes", async () => {

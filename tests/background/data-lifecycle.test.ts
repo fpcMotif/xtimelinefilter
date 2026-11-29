@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "bun:test";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
+import type { CacheObservation } from "@/core/cache-observation";
 import { defaultFilterState, isFilterState, MAX_FILTER_PRESETS } from "@/core/filter-domain";
+import { isRecord } from "@/core/is-record";
+import { present } from "@/core/narrow";
+import type { GraphqlCatalogSuccess } from "@/core/protocol/graphql-catalog";
+import type { ListCacheSuccess } from "@/core/protocol/list-cache";
 import { DEFAULT_SETTINGS } from "@/core/settings";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 
@@ -15,6 +20,15 @@ const GRAPHQL_CATALOG = {
   ListRemoveMember: { queryId: "remove", features: {} },
   UserByScreenName: { queryId: "user", features: {}, fieldToggles: { withPayments: false } },
 };
+
+const tokenOf = (response: ListCacheSuccess | GraphqlCatalogSuccess): CacheObservation => {
+  if ("token" in response) return response.token;
+  throw new TypeError("expected a token response");
+};
+
+const tokenReply = (
+  response: ListCacheSuccess | GraphqlCatalogSuccess,
+): { token: CacheObservation } => ({ token: tokenOf(response) });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -78,8 +92,8 @@ describe("background data lifecycle", () => {
     const second = lifecycle.commandFilter({ type: "cycle", id: "kind:video" }, ["en-US"]);
     const [once, twice] = await Promise.all([first, second]);
 
-    expect(once.criteria).toEqual({ "kind:video": "only" });
-    expect(twice.criteria).toEqual({ "kind:video": "hide" });
+    expect(once.state.criteria).toEqual({ "kind:video": "only" });
+    expect(twice.state.criteria).toEqual({ "kind:video": "hide" });
     expect(sync.data[STORAGE_KEYS.filter]).toMatchObject({
       criteria: { "kind:video": "hide" },
       myLanguages: ["en"],
@@ -101,6 +115,25 @@ describe("background data lifecycle", () => {
       onboarded: true,
       tips: { "first-hover": 1 },
     });
+  });
+
+  it("reports whether a Filter command changed the stored value, which decides the storage echo", async () => {
+    const sync = createMemoryArea();
+    const lifecycle = createDataLifecycle(createMemoryArea(), sync);
+
+    const first = await lifecycle.commandFilter({ type: "set-compact-hidden", on: false }, ["en"]);
+    expect(first.written).toBe(true);
+    const same = await lifecycle.commandFilter({ type: "set-compact-hidden", on: false }, ["en"]);
+    expect(same).toEqual({ state: first.state, written: false });
+    const changed = await lifecycle.commandFilter({ type: "set-compact-hidden", on: true }, ["en"]);
+    expect(changed.written).toBe(true);
+
+    const { criteria: _dropped, ...partial } = changed.state;
+    sync.data[STORAGE_KEYS.filter] = partial;
+    const canonical = await lifecycle.commandFilter({ type: "set-compact-hidden", on: true }, [
+      "en",
+    ]);
+    expect(canonical).toEqual({ state: changed.state, written: true });
   });
 
   it("keeps unrelated Filter fields when independently queued commands race", async () => {
@@ -130,9 +163,10 @@ describe("background data lifecycle", () => {
     const sync = createMemoryArea({ [STORAGE_KEYS.filter]: full });
     const lifecycle = createDataLifecycle(createMemoryArea(), sync);
 
-    const state = await lifecycle.commandFilter({ type: "save-preset", id: "next", name: "Next" }, [
-      "en",
-    ]);
+    const { state } = await lifecycle.commandFilter(
+      { type: "save-preset", id: "next", name: "Next" },
+      ["en"],
+    );
 
     expect(state.presets).toHaveLength(MAX_FILTER_PRESETS);
     expect(isFilterState(state)).toBe(true);
@@ -161,7 +195,7 @@ describe("background data lifecycle", () => {
   it("mints and rotates Mirror ids only for a complete credential transition", async () => {
     const ids = ["mirror-one", "mirror-two"];
     const local = createMemoryArea({ [SETTINGS]: { convexUrl: null, convexDeviceKey: null } });
-    const lifecycle = createDataLifecycle(local, createMemoryArea(), () => ids.shift()!);
+    const lifecycle = createDataLifecycle(local, createMemoryArea(), () => present(ids.shift()));
 
     const partial = await lifecycle.patchSettings({ convexUrl: "https://one.convex.cloud" });
     expect(partial.mirrorConfigId).toBeUndefined();
@@ -288,10 +322,13 @@ describe("background data lifecycle", () => {
 
     await createDataLifecycle(local, createMemoryArea()).clear();
 
-    const first = set.mock.calls[0]?.[0] as Record<string, unknown>;
+    const first: unknown = set.mock.calls[0]?.[0];
+    if (!isRecord(first)) throw new TypeError("expected the first write to be a record");
     expect(first[STATE]).toBe("cleared");
-    expect(first[STORAGE_KEYS.cacheObservation]).toMatchObject({ schema: 1, sequence: 0 });
-    expect((first[STORAGE_KEYS.cacheObservation] as { epoch: string }).epoch).not.toBe(prior.epoch);
+    const observation = first[STORAGE_KEYS.cacheObservation];
+    expect(observation).toMatchObject({ schema: 1, sequence: 0 });
+    if (!isRecord(observation)) throw new TypeError("expected an observation record");
+    expect(observation.epoch).not.toBe(prior.epoch);
   });
 
   it("keeps A when B begins, then lets B's later commit win", async () => {
@@ -306,14 +343,14 @@ describe("background data lifecycle", () => {
       type: "lasso:list-cache",
       operation: "commit",
       owner,
-      token: (a as { token: never }).token,
+      token: tokenOf(a),
       lists: listsA,
     });
     await lifecycle.listCache({
       type: "lasso:list-cache",
       operation: "commit",
       owner,
-      token: (b as { token: never }).token,
+      token: tokenOf(b),
       lists: listsB,
     });
     await expect(
@@ -331,8 +368,8 @@ describe("background data lifecycle", () => {
       first.listCache({ type: "lasso:list-cache", operation: "begin", owner }),
       second.listCache({ type: "lasso:list-cache", operation: "begin", owner }),
     ]);
-    const tokenA = (a as { token: { epoch: string; sequence: number } }).token;
-    const tokenB = (b as { token: { epoch: string; sequence: number } }).token;
+    const tokenA = tokenOf(a);
+    const tokenB = tokenOf(b);
     expect(tokenB).toEqual({ epoch: tokenA.epoch, sequence: tokenA.sequence + 1 });
 
     await expect(
@@ -357,8 +394,8 @@ describe("background data lifecycle", () => {
       type: "lasso:graphql-catalog",
       operation: "begin",
     });
-    const listToken = (list as { token: { epoch: string; sequence: number } }).token;
-    const graphqlToken = (graphql as { token: { epoch: string; sequence: number } }).token;
+    const listToken = tokenOf(list);
+    const graphqlToken = tokenOf(graphql);
 
     expect(graphqlToken).toEqual({ epoch: listToken.epoch, sequence: listToken.sequence + 1 });
   });
@@ -379,7 +416,7 @@ describe("background data lifecycle", () => {
         type: "lasso:list-cache",
         operation: "commit",
         owner,
-        token: (begun as { token: never }).token,
+        token: tokenOf(begun),
         lists: [{ id: "10", name: "old" }],
       }),
     ).resolves.toEqual({ lists: null });
@@ -413,7 +450,7 @@ describe("background data lifecycle", () => {
       restarted.graphqlCatalog({
         type: "lasso:graphql-catalog",
         operation: "commit",
-        token: (begun as { token: never }).token,
+        token: tokenOf(begun),
         catalog: GRAPHQL_CATALOG,
       }),
     ).resolves.toEqual({ entry: null });
@@ -487,7 +524,7 @@ describe("background data lifecycle", () => {
     const clear = lifecycle.clear();
     releaseBegin.resolve();
 
-    const token = ((await begin) as { token: never }).token;
+    const token = tokenOf(await begin);
     await clear;
     await expect(
       lifecycle.listCache({
@@ -525,9 +562,9 @@ describe("background data lifecycle", () => {
     vi.spyOn(Date, "now").mockReturnValueOnce(-1);
 
     await expect(lifecycle.runCoach({ kind: "mark-onboarded" })).resolves.toEqual({ kind: "ok" });
-    await expect(lifecycle.runCoach({ kind: "not-a-command" } as never)).rejects.toThrow(
-      "Invalid coach command",
-    );
+    const malformed: unknown = { kind: "not-a-command" };
+    const rejected: unknown = Reflect.apply(lifecycle.runCoach, lifecycle, [malformed]);
+    await expect(rejected).rejects.toThrow("Invalid coach command");
     expect(local.data[STORAGE_KEYS.coach]).toMatchObject({ onboarded: true });
   });
 
@@ -570,16 +607,20 @@ describe("background data lifecycle", () => {
     const lifecycle = createDataLifecycle(local, createMemoryArea());
     const one = { userId: "1", screenName: "zeta" };
     const two = { userId: "2", screenName: "alpha" };
-    const first = (await lifecycle.listCache({
-      type: "lasso:list-cache",
-      operation: "begin",
-      owner: one,
-    })) as { token: never };
-    const second = (await lifecycle.listCache({
-      type: "lasso:list-cache",
-      operation: "begin",
-      owner: two,
-    })) as { token: never };
+    const first = tokenReply(
+      await lifecycle.listCache({
+        type: "lasso:list-cache",
+        operation: "begin",
+        owner: one,
+      }),
+    );
+    const second = tokenReply(
+      await lifecycle.listCache({
+        type: "lasso:list-cache",
+        operation: "begin",
+        owner: two,
+      }),
+    );
 
     await lifecycle.listCache({
       type: "lasso:list-cache",
@@ -607,10 +648,12 @@ describe("background data lifecycle", () => {
       lifecycle.listCache({ type: "lasso:list-cache", operation: "read", owner: one }),
     ).resolves.toEqual({ lists: [{ id: "1", name: "One" }] });
 
-    const graph = (await lifecycle.graphqlCatalog({
-      type: "lasso:graphql-catalog",
-      operation: "begin",
-    })) as { token: never };
+    const graph = tokenReply(
+      await lifecycle.graphqlCatalog({
+        type: "lasso:graphql-catalog",
+        operation: "begin",
+      }),
+    );
     await lifecycle.graphqlCatalog({
       type: "lasso:graphql-catalog",
       operation: "commit",
@@ -658,7 +701,7 @@ describe("background data lifecycle", () => {
         operation: "begin",
         owner: { userId: "1", screenName: "one" },
       });
-      expect((begun as { token: { epoch: string } }).token.epoch).toMatch(/^00000000-/);
+      expect(tokenOf(begun).epoch).toMatch(/^00000000-/);
       await lifecycle.mirrorStatus({
         type: "lasso:mirror-status",
         operation: "report",
@@ -688,10 +731,12 @@ describe("background data lifecycle", () => {
 
   it("returns the existing GraphQL catalog when an older commit loses its fence", async () => {
     const lifecycle = createDataLifecycle(createMemoryArea(), createMemoryArea());
-    const begun = (await lifecycle.graphqlCatalog({
-      type: "lasso:graphql-catalog",
-      operation: "begin",
-    })) as { token: never };
+    const begun = tokenReply(
+      await lifecycle.graphqlCatalog({
+        type: "lasso:graphql-catalog",
+        operation: "begin",
+      }),
+    );
     await lifecycle.graphqlCatalog({
       type: "lasso:graphql-catalog",
       operation: "commit",
@@ -722,11 +767,13 @@ describe("background data lifecycle", () => {
       ownerUserId: "1",
       listId: "1",
     });
-    const first = (await lifecycle.listCache({
-      type: "lasso:list-cache",
-      operation: "begin",
-      owner,
-    })) as { token: never };
+    const first = tokenReply(
+      await lifecycle.listCache({
+        type: "lasso:list-cache",
+        operation: "begin",
+        owner,
+      }),
+    );
     await lifecycle.listCache({
       type: "lasso:list-cache",
       operation: "commit",
@@ -734,11 +781,13 @@ describe("background data lifecycle", () => {
       token: first.token,
       lists: [{ id: "1", name: "One" }],
     });
-    const second = (await lifecycle.listCache({
-      type: "lasso:list-cache",
-      operation: "begin",
-      owner,
-    })) as { token: never };
+    const second = tokenReply(
+      await lifecycle.listCache({
+        type: "lasso:list-cache",
+        operation: "begin",
+        owner,
+      }),
+    );
     await lifecycle.listCache({
       type: "lasso:list-cache",
       operation: "commit",
@@ -758,7 +807,9 @@ describe("background data lifecycle", () => {
     ).resolves.toEqual({ lists: [{ id: "2", name: "Fresh" }] });
 
     const catalogKey = `${STORAGE_KEYS.lists}:1`;
-    (local.data[catalogKey] as { owner: unknown }).owner = { userId: "2", screenName: "two" };
+    const catalog = local.data[catalogKey];
+    if (!isRecord(catalog)) throw new TypeError("expected a stored catalog record");
+    catalog.owner = { userId: "2", screenName: "two" };
     await expect(
       lifecycle.listCache({ type: "lasso:list-cache", operation: "read", owner }),
     ).resolves.toEqual({ lists: null });
@@ -817,10 +868,12 @@ describe("background data lifecycle", () => {
 
   it("normalizes an invalid GraphQL cache write timestamp", async () => {
     const lifecycle = createDataLifecycle(createMemoryArea(), createMemoryArea());
-    const begun = (await lifecycle.graphqlCatalog({
-      type: "lasso:graphql-catalog",
-      operation: "begin",
-    })) as { token: never };
+    const begun = tokenReply(
+      await lifecycle.graphqlCatalog({
+        type: "lasso:graphql-catalog",
+        operation: "begin",
+      }),
+    );
     vi.spyOn(Date, "now").mockReturnValueOnce(-1);
 
     await expect(

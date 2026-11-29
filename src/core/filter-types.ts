@@ -122,3 +122,8 @@ export type FilterScope =
  * `list:<listId>`, or `profile:<handle>` with the handle case-folded.
  */
 export type FilterScopeKey = string;
+
+export interface FilterCommandResult {
+  state: FilterState;
+  written: boolean;
+}

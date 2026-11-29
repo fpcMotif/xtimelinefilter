@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from "@testing-library/preact";
 import * as fc from "fast-check";
 
 import { createFilterStore } from "@/core/filter-store";
+import { present } from "@/core/narrow";
 import { FunnelPill } from "@/ui/funnel-pill";
 
 import { createMemoryArea } from "../../helpers/chrome-fake";
@@ -44,7 +45,7 @@ describe("bug ab7c07b: a pill drag persists its position once, on drop", () => {
             fireEvent.pointerMove(document, { clientX: move.x, clientY: move.y, pointerId: 1 });
           }
           expect(writes).toEqual([]);
-          const drop = moves.at(-1)!;
+          const drop = present(moves.at(-1));
           fireEvent.pointerUp(document, { clientX: drop.x, clientY: drop.y, pointerId: 1 });
 
           const dropped = {

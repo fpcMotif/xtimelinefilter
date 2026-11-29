@@ -321,7 +321,7 @@ export function FolderPicker({ picker, onEffect, onCancel }: FolderPickerProps) 
             onInput={(event) =>
               picker.act({
                 type: "query",
-                value: (event.currentTarget as HTMLInputElement).value,
+                value: event.currentTarget.value,
               })
             }
             onKeyDown={onKeyDown}

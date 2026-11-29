@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 
+import { installGlobal } from "@tests/helpers/fakes";
+
 import {
   createMirrorStatusStore,
   createWorkerMirrorStatusPort,
@@ -64,7 +66,7 @@ describe("createMirrorStatusStore", () => {
     );
     const listeners = new Set<StorageChangeListener>();
     const previous = globalThis.chrome;
-    globalThis.chrome = {
+    installGlobal("chrome", {
       ...previous,
       runtime: { sendMessage },
       storage: {
@@ -74,7 +76,7 @@ describe("createMirrorStatusStore", () => {
           removeListener: (listener: StorageChangeListener) => listeners.delete(listener),
         },
       },
-    } as unknown as typeof chrome;
+    });
     try {
       const port = createWorkerMirrorStatusPort();
       const seen = vi.fn();
@@ -129,7 +131,7 @@ describe("createMirrorStatusStore", () => {
     let publish!: (status: MirrorStatus | null) => void;
     const unsubscribe = vi.fn();
     const port = statusPort({
-      subscribe: vi.fn((listener) => {
+      subscribe: vi.fn<MirrorStatusPort["subscribe"]>((listener) => {
         publish = listener;
         return unsubscribe;
       }),

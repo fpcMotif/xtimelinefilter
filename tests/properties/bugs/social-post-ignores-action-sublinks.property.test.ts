@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import * as fc from "fast-check";
 
 import { createSocialPostAdapter, type SocialPlatform } from "@/content/social-posts";
+import { present } from "@/core/narrow";
 
 interface Post {
   code: string;
@@ -71,7 +72,9 @@ function sublinkProperty(platform: SocialPlatform) {
         posts.map((value) => `${platform}:${value.code}`).toSorted(),
       );
       for (const entry of found) {
-        const value = posts.find((candidate) => entry.key === `${platform}:${candidate.code}`)!;
+        const value = present(
+          posts.find((candidate) => entry.key === `${platform}:${candidate.code}`),
+        );
         expect(entry.permalink).toBe(canonicalPermalink(platform, value));
         expect(adapter.capture(entry.root).permalink).toBe(canonicalPermalink(platform, value));
       }

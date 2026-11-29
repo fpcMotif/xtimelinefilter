@@ -14,18 +14,21 @@ type Listener = (event: MessageLike) => void;
 let postSpy: ReturnType<typeof vi.spyOn>;
 
 async function loadListener(): Promise<Listener> {
-  let captured: Listener | undefined;
-  const addSpy = vi.spyOn(window, "addEventListener").mockImplementation(((
-    type: string,
-    cb: unknown,
-  ) => {
-    if (type === "message") captured = cb as Listener;
-  }) as typeof window.addEventListener);
+  const holder: { listener?: Listener } = {};
+  const addSpy = vi
+    .spyOn(window, "addEventListener")
+    .mockImplementation((type: string, cb: EventListenerOrEventListenerObject) => {
+      if (type === "message" && typeof cb === "function") {
+        holder.listener = (event) => {
+          Reflect.apply(cb, undefined, [event]);
+        };
+      }
+    });
   vi.resetModules();
   await import("@/content/main-world");
   addSpy.mockRestore();
-  if (!captured) throw new Error("message listener was not registered");
-  return captured;
+  if (!holder.listener) throw new Error("message listener was not registered");
+  return holder.listener;
 }
 
 function request(extra: Record<string, unknown>): MessageLike {
@@ -38,8 +41,18 @@ function request(extra: Record<string, unknown>): MessageLike {
 function makeTarget(id: string, rect: Partial<DOMRect>): HTMLDivElement {
   const el = document.createElement("div");
   el.setAttribute(TARGET_ATTR, id);
-  el.getBoundingClientRect = () =>
-    ({ top: 10, bottom: 20, left: 0, right: 0, width: 0, height: 0, ...rect }) as DOMRect;
+  el.getBoundingClientRect = (): DOMRect => ({
+    x: 0,
+    y: 0,
+    top: 10,
+    bottom: 20,
+    left: 0,
+    right: 0,
+    width: 0,
+    height: 0,
+    toJSON: () => ({}),
+    ...rect,
+  });
   el.scrollIntoView = vi.fn();
   document.body.appendChild(el);
   return el;

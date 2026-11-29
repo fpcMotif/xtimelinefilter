@@ -1,8 +1,10 @@
 import { render } from "preact";
 
 import { readSavedSummary } from "@/core/collections-summary";
+import { isRecord } from "@/core/is-record";
 import { createMirrorStatusStore } from "@/core/mirror-status";
-import { sendToTab, type LassoStatusResponse } from "@/core/protocol";
+import { present } from "@/core/narrow";
+import { sendToTab } from "@/core/protocol";
 
 import { PopupApp, type TabState } from "./PopupApp";
 
@@ -29,9 +31,9 @@ async function queryState(): Promise<TabState> {
   try {
     const id = await activeTabId();
     if (id === undefined) return "off-x";
-    const res = (await sendToTab(id, { type: "lasso:status" })) as LassoStatusResponse | undefined;
+    const res = await sendToTab(id, { type: "lasso:status" });
     if (!res) return "off-x";
-    return res.awake ? "active" : "asleep";
+    return isRecord(res) && res.awake ? "active" : "asleep";
   } catch {
     return "off-x"; // no content script in this tab
   }
@@ -41,10 +43,8 @@ async function wake(): Promise<boolean> {
   try {
     const id = await activeTabId();
     if (id === undefined) return false;
-    const response = (await sendToTab(id, { type: "lasso-activate" })) as
-      | LassoStatusResponse
-      | undefined;
-    return response?.awake === true;
+    const response = await sendToTab(id, { type: "lasso-activate" });
+    return isRecord(response) && response.awake === true;
   } catch {
     return false;
   }
@@ -63,5 +63,5 @@ render(
     subscribeMirrorStatus={mirrorStore.subscribe}
     savedSummary={readSavedSummary}
   />,
-  document.getElementById("root") as HTMLElement,
+  present(document.getElementById("root"), "#root"),
 );

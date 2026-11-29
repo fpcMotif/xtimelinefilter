@@ -4,16 +4,40 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
 import type { CacheObservation } from "@/core/cache-observation";
-import type { CollectionsRequest, DefaultSaveOutcome } from "@/core/protocol/collections";
+import type {
+  CollectionsRequest,
+  CollectionsSuccess,
+  DefaultSaveOutcome,
+} from "@/core/protocol/collections";
 import { ALWAYS_ASK } from "@/core/settings-domain";
 import { SEEDED_FOLDER_NAME } from "@/core/strings";
 import { createCollectionStore } from "@/packages/folders";
-import type { PostCapture } from "@/packages/folders/types";
+import type { Folder, PostCapture } from "@/packages/folders/types";
 
 import { createMemoryArea } from "../helpers/chrome-fake";
 
 const TYPE = "lasso:collections";
 const STATUS = "1234567890";
+
+const tokenOf = (response: CollectionsSuccess): CacheObservation => {
+  if ("token" in response) return response.token;
+  throw new TypeError("expected a token response");
+};
+
+const folderReply = (response: CollectionsSuccess): { folder: Folder } => {
+  if ("folder" in response) return { folder: response.folder };
+  throw new TypeError("expected a folder response");
+};
+
+const foldersReply = (response: CollectionsSuccess): { folders: Folder[] } => {
+  if ("folders" in response) return { folders: response.folders };
+  throw new TypeError("expected a folders response");
+};
+
+const defaultSaveOf = (response: CollectionsSuccess): DefaultSaveOutcome => {
+  if ("defaultSave" in response) return response.defaultSave;
+  throw new TypeError("expected a default-save response");
+};
 
 const capture = (statusId: string | null = STATUS): PostCapture => ({
   statusId,
@@ -33,17 +57,16 @@ function worker() {
     open: () => createCollectionStore({ indexedDB, keyRange: IDBKeyRange }),
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
-  const token = async () =>
-    ((await run({ type: TYPE, operation: "begin" })) as { token: CacheObservation }).token;
+  const token = async () => tokenOf(await run({ type: TYPE, operation: "begin" }));
   const save = async (post: PostCapture = capture()) =>
-    (
-      (await run({
+    defaultSaveOf(
+      await run({
         type: TYPE,
         operation: "save-to-default-folder",
         capture: post,
         token: await token(),
-      })) as { defaultSave: DefaultSaveOutcome }
-    ).defaultSave;
+      }),
+    );
   return { lifecycle, run, token, save };
 }
 
@@ -54,12 +77,14 @@ describe("the default Folder's three states", () => {
   });
 
   it("(a) files into the named Folder when one is set", async () => {
-    const created = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Research",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const created = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Research",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: created.folder.folderId });
 
     expect(await w.save()).toEqual({
@@ -87,11 +112,13 @@ describe("the default Folder's three states", () => {
     const outcome = await w.save();
     expect(outcome).toMatchObject({ status: "saved", folderName: SEEDED_FOLDER_NAME });
 
-    const folders = (await w.run({
-      type: TYPE,
-      operation: "list-folders",
-      includeDeleted: false,
-    })) as { folders: { folderId: string; name: string }[] };
+    const folders = foldersReply(
+      await w.run({
+        type: TYPE,
+        operation: "list-folders",
+        includeDeleted: false,
+      }),
+    );
     expect(folders.folders.map((f) => f.name)).toEqual([SEEDED_FOLDER_NAME]);
     // The choice is adopted, so the next press does not resolve again.
     expect((await w.lifecycle.readSettings()).defaultFolderId).toBe(folders.folders[0]?.folderId);
@@ -167,12 +194,14 @@ describe("the compound save is one operation", () => {
 
   it("says createdSavedPost is false when the post is already saved elsewhere", async () => {
     const w = worker();
-    const other = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Other",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const other = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Other",
+        token: await w.token(),
+      }),
+    );
     await w.run({
       type: TYPE,
       operation: "save-post",
@@ -180,12 +209,14 @@ describe("the compound save is one operation", () => {
       capture: capture(),
       token: await w.token(),
     });
-    const target = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Target",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const target = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Target",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: target.folder.folderId });
 
     // A new Folder row, but the Saved Post already existed — so Undo must not
@@ -212,12 +243,14 @@ describe("the compound save is one operation", () => {
 describe("deleting the Folder nominated as default", () => {
   it("resets the nomination to never-set, in the same delete operation", async () => {
     const w = worker();
-    const created = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Research",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const created = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Research",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: created.folder.folderId });
 
     await w.run({
@@ -236,12 +269,14 @@ describe("deleting the Folder nominated as default", () => {
 
   it("never turns the nomination into the explicit always-ask marker", async () => {
     const w = worker();
-    const created = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Research",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const created = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Research",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: created.folder.folderId });
 
     await w.run({
@@ -260,18 +295,22 @@ describe("deleting the Folder nominated as default", () => {
 
   it("leaves an unrelated nomination untouched when a different Folder is deleted", async () => {
     const w = worker();
-    const kept = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Keep",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
-    const other = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Other",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const kept = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Keep",
+        token: await w.token(),
+      }),
+    );
+    const other = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Other",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: kept.folder.folderId });
 
     await w.run({
@@ -287,12 +326,14 @@ describe("deleting the Folder nominated as default", () => {
 
   it("leaves the explicit always-ask marker alone when an unrelated Folder is deleted", async () => {
     const w = worker();
-    const other = (await w.run({
-      type: TYPE,
-      operation: "create-folder",
-      name: "Other",
-      token: await w.token(),
-    })) as { folder: { folderId: string } };
+    const other = folderReply(
+      await w.run({
+        type: TYPE,
+        operation: "create-folder",
+        name: "Other",
+        token: await w.token(),
+      }),
+    );
     await w.lifecycle.patchSettings({ defaultFolderId: ALWAYS_ASK });
 
     await w.run({

@@ -59,7 +59,7 @@ describe("folders", () => {
     expect(await store.listFolders({})).toEqual([]);
     const kept = await store.listFolders({ includeDeleted: true });
     expect(kept).toHaveLength(1);
-    expect(kept[0]?.deletedAt).toEqual(expect.any(Number));
+    expect(typeof kept[0]?.deletedAt).toBe("number");
   });
 
   it("never reuses a deleted folder's id", async () => {
@@ -536,10 +536,9 @@ const stubRequest = (): unknown => ({});
 
 /** An IDBFactory whose open fails — a host whose database is unusable. */
 function failingFactory(): IDBFactory {
-  return {
-    open: () =>
-      firesOnce("error", { error: new Error("blocked"), result: null }) as unknown as IDBRequest,
-  } as unknown as IDBFactory;
+  return Object.assign(new IDBFactory(), {
+    open: () => firesOnce("error", { error: new Error("blocked"), result: null }),
+  });
 }
 
 /**
@@ -566,7 +565,7 @@ function abortingFactory(): IDBFactory {
         }),
       }),
   };
-  return {
-    open: () => firesOnce("success", { result: db }) as unknown as IDBRequest,
-  } as unknown as IDBFactory;
+  return Object.assign(new IDBFactory(), {
+    open: () => firesOnce("success", { result: db }),
+  });
 }

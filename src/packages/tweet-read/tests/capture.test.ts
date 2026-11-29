@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 
+import { instanceOf, present } from "@/core/narrow";
+
 import { capture } from "../index";
 
 /**
@@ -11,7 +13,7 @@ import { capture } from "../index";
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");
   wrap.innerHTML = `<article data-testid="tweet">${innerHTML}</article>`;
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 
 /** The User-Name block: display-name link + the block's own permalink. */
@@ -192,7 +194,7 @@ describe("capture — post shapes", () => {
       `<div data-testid="socialContext">Promoted</div>` +
       `${nameBlock("brand", "77")}${stamp("brand", "77")}${avatar("brand")}${text("buy this")}` +
       `</article></div>`;
-    const c = capture(wrap.querySelector("article") as Element);
+    const c = capture(instanceOf(Element, wrap.querySelector("article")));
     expect(c.statusId).toBe("77");
     expect(c.permalink).toBe("https://x.com/brand/status/77");
     expect(c.author).toEqual({ screenName: "brand" });
@@ -387,14 +389,13 @@ describe("capture — media", () => {
 
 describe("capture — fail-open", () => {
   it("never throws on a malformed element", () => {
-    const bad = {
-      querySelector() {
-        throw new Error("boom");
-      },
-      querySelectorAll() {
-        throw new Error("boom");
-      },
-    } as unknown as Element;
+    const bad = document.createElement("div");
+    bad.querySelector = () => {
+      throw new Error("boom");
+    };
+    bad.querySelectorAll = () => {
+      throw new Error("boom");
+    };
     expect(() => capture(bad)).not.toThrow();
     expect(capture(bad)).toEqual({ statusId: null, permalink: null, media: [] });
   });
@@ -432,7 +433,7 @@ describe("capture — account freedom", () => {
       "media",
       "postedAt",
     ]);
-    expect(Object.keys(c.author as object)).toEqual(["screenName", "userId"]);
+    expect(Object.keys(present(c.author))).toEqual(["screenName", "userId"]);
   });
 
   it("keeps every other fixture's keys a subset of that list", () => {

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { createTweetScanner } from "@/content/tweet-scanner";
+import { instanceOf } from "@/core/narrow";
 
 const tweetHtml = (handle: string, id: string) => `
 <article data-testid="tweet" role="article">
@@ -54,7 +55,7 @@ describe("createTweetScanner", () => {
     document.body.appendChild(document.createTextNode("noise"));
     const cell = document.createElement("div");
     cell.innerHTML = tweetHtml("direct", "4");
-    const article = cell.firstElementChild as Element;
+    const article = instanceOf(Element, cell.firstElementChild);
     document.body.appendChild(article);
     await tick();
 
@@ -115,7 +116,7 @@ describe("virtualization pruning — onTweetRemoved (overlay disposal hook)", ()
 
     const cell = document.createElement("div");
     cell.innerHTML = tweetHtml("bob", "3");
-    const article = cell.querySelector("article") as Element;
+    const article = instanceOf(Element, cell.querySelector("article"));
     root.appendChild(cell);
     await tick();
     expect(onTweet).toHaveBeenCalledTimes(1);
@@ -140,7 +141,7 @@ describe("virtualization pruning — onTweetRemoved (overlay disposal hook)", ()
 
     const holder = document.createElement("div");
     holder.innerHTML = tweetHtml("amy", "5");
-    const article = holder.querySelector("article") as Element;
+    const article = instanceOf(Element, holder.querySelector("article"));
     root.appendChild(article);
     await tick();
 
@@ -159,7 +160,7 @@ describe("virtualization pruning — onTweetRemoved (overlay disposal hook)", ()
 
     const cellA = document.createElement("div");
     cellA.innerHTML = tweetHtml("bob", "3");
-    const article = cellA.querySelector("article") as Element;
+    const article = instanceOf(Element, cellA.querySelector("article"));
     const cellB = document.createElement("div");
     root.append(cellA, cellB);
     await tick();

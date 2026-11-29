@@ -346,9 +346,11 @@ describe("Folder replica", () => {
       cursor: 0,
       limit: 10,
     });
-    expect(page.changes.filter((change) => change.entity.kind === "folder-membership")).toEqual([
-      expect.objectContaining({ operationId: "membership-a", revision: 3 }),
-    ]);
+    expect(
+      page.changes
+        .filter((change) => change.entity.kind === "folder-membership")
+        .map(({ operationId, revision }) => ({ operationId, revision })),
+    ).toEqual([{ operationId: "membership-a", revision: 3 }]);
   });
 
   test("rejects a Folder name beyond the local 100-code-point protocol limit", async () => {

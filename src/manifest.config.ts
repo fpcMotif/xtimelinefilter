@@ -2,14 +2,14 @@ import { defineManifest } from "@crxjs/vite-plugin";
 
 type ContentScript = NonNullable<chrome.runtime.ManifestV3["content_scripts"]>[number];
 
-const mainWorldContentScript = {
+const mainWorldContentScript: ContentScript = {
   // Keep the page bridge on the canonical origin. A twitter.com document
   // cannot exercise the x.com interaction path.
   matches: ["https://x.com/*"],
   js: ["src/content/main-world.ts"],
   run_at: "document_start",
   world: "MAIN",
-} as unknown as ContentScript;
+};
 
 // X requests run from x.com's content script per ADR-0002; they need no X host
 // permission. Live authenticated mutation proof remains open. The one host

@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "bun:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 
 import { createDataLifecycle } from "@/background/data-lifecycle";
-import type { CacheObservation } from "@/core/cache-observation";
 import type { CollectionsRequest } from "@/core/protocol/collections";
 import { createCollectionStore } from "@/packages/folders";
 import type { CollectionReplicaRemote, CollectionReplicaStatus } from "@/packages/folders/replica";
@@ -25,12 +24,11 @@ function worker(storage: ReturnType<typeof profile>, remote: CollectionReplicaRe
     replica: () => remote,
   });
   const run = (request: CollectionsRequest) => lifecycle.collections(request);
-  const status = async (): Promise<CollectionReplicaStatus> =>
-    (
-      (await run({ type: TYPE, operation: "replica-status" })) as {
-        replicaStatus: CollectionReplicaStatus;
-      }
-    ).replicaStatus;
+  const status = async (): Promise<CollectionReplicaStatus> => {
+    const response = await run({ type: TYPE, operation: "replica-status" });
+    if ("replicaStatus" in response) return response.replicaStatus;
+    throw new TypeError("expected a replica-status response");
+  };
   return { lifecycle, run, status };
 }
 
@@ -58,9 +56,8 @@ describe("Collections replica status after an interrupted sync", () => {
       convexUrl: "https://shared.convex.cloud",
       convexDeviceKey: "shared-device-key",
     });
-    const begun = (await first.run({ type: TYPE, operation: "begin" })) as {
-      token: CacheObservation;
-    };
+    const begun = await first.run({ type: TYPE, operation: "begin" });
+    if (!("token" in begun)) throw new TypeError("expected a token response");
     await first.run({
       type: TYPE,
       operation: "create-folder",

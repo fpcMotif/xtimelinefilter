@@ -576,8 +576,9 @@ function useFoldersDraft(client: FoldersClient): FoldersDraft {
          `disabled`, and a disabled button dispatches no click to reach here. */
       if (swapWith < 0 || swapWith >= live.length) return Promise.resolve();
       const next = [...live];
-      const a = next[index]!;
-      const b = next[swapWith]!;
+      const a = next[index];
+      const b = next[swapWith];
+      if (a === undefined || b === undefined) return Promise.resolve();
       next[index] = b;
       next[swapWith] = a;
       return guardedWrite(() => client.reorderFolders(next.map((f) => f.folderId)));
@@ -736,7 +737,7 @@ function CreateFolderField({
           placeholder="New Folder…"
           value={name}
           disabled={atCap}
-          onChange={(e) => setName((e.currentTarget as HTMLInputElement).value)}
+          onChange={(e) => setName(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") submit();
           }}
@@ -829,10 +830,10 @@ function FolderRow({
         value={draft}
         sx={styles.renameInput}
         onFocus={() => setEditing(true)}
-        onChange={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
+        onChange={(e) => setDraft(e.currentTarget.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
       />
       <span {...stylex.props(styles.folderCount)}>{count !== null ? `${count} posts` : "…"}</span>
@@ -1266,12 +1267,12 @@ export function FoldersOptions({
         <p {...stylex.props(styles.emptyNotice)}>{FOLDERS_EMPTY}</p>
       ) : (
         <ul {...stylex.props(styles.colGap1_5)}>
-          {draft.folders.map((folder, index) => (
+          {draft.folders.map((folder, index, all) => (
             <FolderRow
               key={folder.folderId}
               folder={folder}
               index={index}
-              total={draft.folders!.length}
+              total={all.length}
               count={draft.folderCounts?.[folder.folderId] ?? null}
               client={client}
               onRename={(folderId, name) => void draft.rename(folderId, name)}
@@ -1296,7 +1297,7 @@ export function FoldersOptions({
           aria-label="Default Folder"
           value={selectValue}
           onChange={(e) => {
-            const value = (e.currentTarget as HTMLSelectElement).value;
+            const value = e.currentTarget.value;
             onPatchDefault(value === DEFAULT_FOLDER_UNSET ? undefined : value);
           }}
           {...stylex.props(styles.select)}

@@ -24,7 +24,7 @@ export function installSelectTap(deps: SelectTapDeps): () => void {
     // Only UA-dispatched primary clicks are user intent. Page scripts and
     // Lasso's own drivers must not toggle selection or be suppressed here.
     if (!e.isTrusted) return;
-    if ((e as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]) return;
+    if (Reflect.get(e, SYNTHETIC_EVENT_FLAG) === true) return;
     if (e.button !== 0) return;
     if (!deps.isActive()) return;
     const origin = e.composedPath?.()[0] ?? e.target;

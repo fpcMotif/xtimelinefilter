@@ -24,6 +24,7 @@
     "test:watch": "bun test --watch",
     "lint": "bun lint --type-aware",
     "lint:fix": "bun lint --type-aware --fix",
+    "lint:prune": "bun lint --type-aware --prune-suppressions",
     "lint:boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src tests convex e2e scripts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",

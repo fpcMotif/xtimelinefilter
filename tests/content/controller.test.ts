@@ -13,11 +13,12 @@ import {
 import type { ListCache } from "@/core/list-cache";
 import { createPickerController } from "@/core/picker-controller";
 import type { DefaultSaveOutcome } from "@/core/protocol/collections";
-import type { SaveOutcome } from "@/packages/folders/types";
+import type { PostCapture, SaveOutcome } from "@/packages/folders/types";
 
 type SaveToFolderOutcome = SaveOutcome & { createdSavedPost: boolean };
+import { present, instanceOf } from "@/core/narrow";
 import { createSelectionStore, type TweetAuthor } from "@/core/selection-store";
-import { createSettings } from "@/core/settings";
+import { createSettings, type SettingsStore } from "@/core/settings";
 import { createToastStore } from "@/core/toast-store";
 import { createUndoRegistry } from "@/core/undo";
 import type { MembershipChange, MembershipStore, Owner } from "@/packages/membership-store/types";
@@ -87,7 +88,7 @@ function harness(
     anchorFor?: (tweetEl: Element) => { left: number; top: number } | null;
     omitNow?: boolean;
     omitCurrentOwner?: boolean;
-    settings?: import("@/core/settings").SettingsStore;
+    settings?: SettingsStore;
     usage?: { record: (ownerUserId: string, listId: string) => Promise<void> };
     filter?: FilterStore;
     filterInScope?: () => boolean;
@@ -150,7 +151,7 @@ function harness(
     mirrorConfigurationId: opts.mirrorConfigurationId,
     onMirrorResult: opts.onMirrorResult,
     anchorFor: opts.anchorFor,
-    usage: opts.usage as Parameters<typeof createLassoController>[0]["usage"],
+    usage: opts.usage && { record: opts.usage.record, recentIds: async () => [] },
     filter: opts.filter,
     filterInScope: opts.filterInScope,
     assignOpts: { sleep: async () => {}, delayMs: 0 },
@@ -219,7 +220,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness({ omitCurrentOwner: true });
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0]!, null);
+    await h.assign(present(LISTS[0]), null);
 
     expect(h.backend.added).toEqual(["a"]);
   });
@@ -227,7 +228,7 @@ describe("the assign run (story beats 4 & 7)", () => {
   it("allows an unknown-owner target only while no Owner is logged in", async () => {
     const h = harness({ currentOwner: () => null });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!, null);
+    await h.assign(present(LISTS[0]), null);
     expect(h.backend.added).toEqual(["a"]);
   });
 
@@ -235,7 +236,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness({ currentOwner: () => null });
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0]!, OWNER);
+    await h.assign(present(LISTS[0]), OWNER);
 
     expect(h.backend.added).toEqual([]);
   });
@@ -244,7 +245,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0]!, null);
+    await h.assign(present(LISTS[0]), null);
 
     expect(h.backend.added).toEqual([]);
   });
@@ -258,7 +259,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     await h.controller.pickerEffect({
       type: "chosen",
       owner: OWNER,
-      list: LISTS[0]!,
+      list: present(LISTS[0]),
       authors: [{ screenName: "a" }],
     });
 
@@ -278,7 +279,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     h.selection.add({ screenName: "a" });
     owner = { userId: "200", screenName: "other" };
 
-    await h.assign(LISTS[0]!, OWNER);
+    await h.assign(present(LISTS[0]), OWNER);
     await flush();
 
     expect(h.backend.added).toEqual([]);
@@ -290,7 +291,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(h.backend.added).toEqual(["a", "b"]);
     expect(h.selection.count.value).toBe(0);
     expect(h.app.running.value).toBeNull();
@@ -309,7 +310,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
 
-    const run = h.assign(LISTS[0]!);
+    const run = h.assign(present(LISTS[0]));
     await flush();
     current = newApi;
     first.resolve();
@@ -319,7 +320,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     expect(newApi.added).toEqual([]);
 
     h.selection.add({ screenName: "c" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     expect(newApi.added).toEqual(["c"]);
   });
 
@@ -329,7 +330,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     let current: XListApi = oldApi;
     const h = harness({ backendSource: { snapshot: () => current } });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     current = newApi;
 
     expect(h.controller.command("undo")).toBe(true);
@@ -342,8 +343,8 @@ describe("the assign run (story beats 4 & 7)", () => {
   it("View List opens the List on X", async () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
-    const id = h.toasts.toasts.value[0]?.id as number;
+    await h.assign(present(LISTS[0]));
+    const id = present(h.toasts.toasts.value[0]?.id);
     h.toasts.act(id, 0);
     expect(h.openUrl).toHaveBeenCalledWith("https://x.com/i/lists/L1");
   });
@@ -352,7 +353,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(h.toasts.toasts.value[0]?.durationMs).toBe(UNDO_WINDOW_MS);
     expect(h.controller.command("undo")).toBe(true);
     await flush();
@@ -364,7 +365,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     let owner = OWNER;
     const h = harness({ currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     owner = { userId: "200", screenName: "other" };
     h.controller.command("undo");
     await flush();
@@ -375,7 +376,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     let owner: Owner | null = OWNER;
     const h = harness({ currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     owner = null;
 
     h.controller.command("undo");
@@ -389,7 +390,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     const h = harness({ currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     h.backend.removeMember = async (_list, author) => {
       h.backend.removed.push(author.screenName);
       owner = { userId: "200", screenName: "other" };
@@ -417,7 +418,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       }
     };
     for (const s of ["a", "b", "c", "d", "e"]) h.selection.add({ screenName: s });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     const toast = h.toasts.toasts.value[0];
     expect(toast?.title).toBe("X rate limit reached");
     expect(toast?.line).toBe("Added 2 · 3 still selected — try again in 12 min");
@@ -431,7 +432,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       if (au.screenName === "b") h.controller.stopRun(); // user clicks Stop mid-flight
     };
     for (const s of ["a", "b", "c", "d", "e", "f", "g"]) h.selection.add({ screenName: s });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(titles(h)).toContain("2 added · 5 still selected");
     expect(h.selection.count.value).toBe(5);
   });
@@ -449,7 +450,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       }
     };
 
-    const run = h.assign(LISTS[0]!);
+    const run = h.assign(present(LISTS[0]));
     await firstStarted.promise;
     const progress = h.app.running.value;
 
@@ -482,7 +483,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       }
     };
 
-    const run = h.assign(LISTS[0]!);
+    const run = h.assign(present(LISTS[0]));
     await firstStarted.promise;
 
     h.controller.toggleSelect({ screenName: "a" });
@@ -503,7 +504,7 @@ describe("the assign run (story beats 4 & 7)", () => {
   it("toast Undo waits while another assignment is active, then removes its authors", async () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     const staleToast = h.toasts.toasts.value[0];
     expect(staleToast?.actions?.some((action) => action.label === "Undo")).toBe(true);
 
@@ -516,7 +517,7 @@ describe("the assign run (story beats 4 & 7)", () => {
         await pendingAdd.promise;
       }
     };
-    const run = h.assign(LISTS[0]!);
+    const run = h.assign(present(LISTS[0]));
     await addStarted.promise;
 
     staleToast?.actions?.find((action) => action.label === "Undo")?.run();
@@ -546,7 +547,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       }
     };
 
-    const pickerRun = h.assign(LISTS[0]!);
+    const pickerRun = h.assign(present(LISTS[0]));
     await firstStarted.promise;
     const progress = h.app.running.value;
     expect(progress).toEqual({ current: 1, total: 2, listName: "Design Folks" });
@@ -562,7 +563,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     await h.controller.pickerEffect({
       type: "chosen",
       owner: OWNER,
-      list: LISTS[1]!,
+      list: present(LISTS[1]),
       authors: [{ screenName: "second" }],
     });
     expect(h.controller.command("undo")).toBe(true);
@@ -592,7 +593,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     };
     for (const screenName of ["a", "b", "c"]) h.selection.add({ screenName });
 
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(h.backend.added).toEqual(["a"]);
@@ -626,7 +627,7 @@ describe("the assign run (story beats 4 & 7)", () => {
     };
     for (const screenName of ["a", "b"]) h.selection.add({ screenName });
 
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(h.backend.added).toEqual(["a"]);
@@ -647,12 +648,12 @@ describe("the assign run (story beats 4 & 7)", () => {
     };
     h.selection.add({ screenName: "ok" });
     h.selection.add({ screenName: "bad" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(h.selection.isSelected("bad")).toBe(true);
     const danger = h.toasts.toasts.value.find((t) => t.kind === "danger");
     const retry = danger?.actions?.find((a) => a.label === "Retry");
     retry?.run();
-    h.toasts.dismiss(danger?.id as number);
+    h.toasts.dismiss(present(danger?.id));
     await flush();
     expect(h.backend.added).toEqual(["ok", "bad", "bad"]);
   });
@@ -664,7 +665,7 @@ describe("the assign run (story beats 4 & 7)", () => {
       throw new XApiError("unknown", "HTTP 500");
     };
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0]!);
+    await h.assign(present(LISTS[0]));
     owner = null;
 
     const retry = h.toasts.toasts.value.find((toast) => toast.kind === "danger")?.actions?.[0];
@@ -675,16 +676,18 @@ describe("the assign run (story beats 4 & 7)", () => {
   });
 
   it("keeps X successful when usage recording throws or rejects", async () => {
-    for (const record of [
-      (() => {
-        throw new Error("sync usage failure");
-      }) as unknown as (ownerUserId: string, listId: string) => Promise<void>,
+    const syncFailure = (): Promise<void> => {
+      throw new Error("sync usage failure");
+    };
+    const records: Array<(ownerUserId: string, listId: string) => Promise<void>> = [
+      syncFailure,
       async () => Promise.reject(new Error("async usage failure")),
-    ]) {
+    ];
+    for (const record of records) {
       const h = harness({ usage: { record } });
       h.selection.add({ screenName: "a" });
 
-      await h.assign(LISTS[0]!);
+      await h.assign(present(LISTS[0]));
       await flush();
 
       expect(h.backend.added).toEqual(["a"]);
@@ -801,7 +804,7 @@ describe("escape / help / selection coaching", () => {
     const effect = {
       type: "chosen" as const,
       owner: OWNER,
-      list: LISTS[0]!,
+      list: present(LISTS[0]),
       authors: [{ screenName: "opened" }],
     };
     h.selection.clear();
@@ -985,7 +988,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a", userId: "7" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(calls).toHaveLength(1);
     expect(calls[0]?.owner).toEqual(owner);
@@ -1016,7 +1019,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const h = harness({ membershipStore: store, currentOwner: () => owner, evidence: "ui-state" });
     h.selection.add({ screenName: "a", userId: "7" });
 
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(calls[0]?.changes[0]).toMatchObject({
@@ -1038,7 +1041,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     };
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(calls[0]?.owner).toEqual({ userId: owner.userId, screenName: "new-handle" });
@@ -1049,7 +1052,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const { store, calls } = recordingStore();
     const h = harness({ membershipStore: store, currentOwner: () => null });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(calls).toEqual([]);
     expect(h.backend.added).toEqual(["a"]);
@@ -1067,7 +1070,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(h.backend.added).toEqual(["a", "b"]);
     expect(h.selection.count.value).toBe(0);
@@ -1092,7 +1095,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     };
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList); // recordToMirror #1 (sync throw)
+    await h.assign(present(LISTS[0])); // recordToMirror #1 (sync throw)
     await flush();
     expect(h.backend.added).toEqual(["a"]); // X flow unaffected by the sync throw
     expect(h.controller.command("undo")).toBe(true);
@@ -1106,7 +1109,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const { store, calls } = recordingStore();
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     h.controller.command("undo");
     await flush();
     const removal = calls.find((c) => c.changes[0]?.action === "remove");
@@ -1128,7 +1131,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const h = harness({ membershipStore: store, currentOwner: () => owner, now: () => clock++ });
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     h.controller.command("undo");
     await flush();
 
@@ -1144,7 +1147,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const { store, calls } = recordingStore();
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a", userId: "9" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     h.backend.removeMember = async () => {
       throw new Error("remove failed");
     };
@@ -1170,7 +1173,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     h.selection.add({ screenName: "a", userId: "9" });
     h.selection.add({ screenName: "b", userId: "10" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     h.backend.removeMember = async (_list, author) => {
       if (author.screenName === "b") throw new Error("remove failed");
       h.backend.removed.push(author.screenName);
@@ -1205,7 +1208,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     const { store, calls } = recordingStore();
     const h = harness({ membershipStore: store, currentOwner: () => owner });
     for (const s of ["a", "b", "c"]) h.selection.add({ screenName: s });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     h.backend.removeMember = async (_list, author) => {
       h.backend.removed.push(author.screenName);
       if (author.screenName === "b") throw new XApiError("rate-limited", "429");
@@ -1233,7 +1236,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
       onMirrorResult,
     });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(onMirrorResult).toHaveBeenCalledWith({
       ok: true,
@@ -1258,7 +1261,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
       onMirrorResult,
     });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
 
     configId = "mirror-b";
     pending.resolve();
@@ -1283,7 +1286,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     });
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(h.backend.added).toEqual(["a"]);
@@ -1305,7 +1308,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     });
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(h.backend.added).toEqual(["a"]);
@@ -1336,7 +1339,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
     });
     h.selection.add({ screenName: "a" });
 
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
 
     expect(h.backend.added).toEqual(["a"]);
@@ -1363,7 +1366,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
       onMirrorResult,
     });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(onMirrorResult).toHaveBeenCalledWith({
       ok: false,
@@ -1383,7 +1386,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
       onMirrorResult,
     });
     h2.selection.add({ screenName: "b" });
-    await h2.assign(LISTS[0] as XList);
+    await h2.assign(present(LISTS[0]));
     await flush();
     expect(onMirrorResult).toHaveBeenCalledTimes(2);
     expect(onMirrorResult).toHaveBeenLastCalledWith({
@@ -1403,7 +1406,7 @@ describe("Mirror is off-to-the-side (ADR-0009)", () => {
       usage: { record: async () => h.controller.stopRun() },
     });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(h.backend.added).toEqual([]);
     expect(calls).toEqual([]); // recordToMirror short-circuits on the empty change set
@@ -1423,7 +1426,7 @@ describe("Filter conductor is never load-bearing (ADR-0010)", () => {
     ).not.toThrow();
     h.selection.add({ screenName: "a" });
     h.selection.add({ screenName: "b" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     await flush();
     expect(h.backend.added).toEqual(["a", "b"]);
     expect(h.selection.count.value).toBe(0);
@@ -1496,7 +1499,7 @@ describe("Filter conductor is never load-bearing (ADR-0010)", () => {
     const h = harness({ filter });
     h.controller.filterCommand((s) => s.cycle("kind:video")); // arms a filter undo
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList); // arms the assign undo (replaces)
+    await h.assign(present(LISTS[0])); // arms the assign undo (replaces)
     await flush();
     expect(h.controller.command("undo")).toBe(true);
     await flush();
@@ -1678,7 +1681,7 @@ describe("mute / unmute / hide failure + retry seams", () => {
     const h = harness();
     h.controller.command("mute");
     await flush();
-    const id = h.toasts.toasts.value[0]?.id as number;
+    const id = present(h.toasts.toasts.value[0]?.id);
     h.toasts.act(id, 0); // the Undo action
     await flush();
     expect(h.quick.unmute).toHaveBeenCalledWith("jane");
@@ -1724,7 +1727,7 @@ describe("assign toast Undo action + default-list cache fallback", () => {
   it("the success toast's Undo action removes what was added", async () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     const toast = h.toasts.toasts.value[0];
     const undoAction = toast?.actions?.find((a) => a.label === "Undo");
     undoAction?.run();
@@ -1738,7 +1741,7 @@ describe("assign toast Undo action + default-list cache fallback", () => {
     vi.spyOn(h.coach, "tryShowTip").mockReturnValue(tip.promise);
     h.selection.add({ screenName: "a" });
 
-    const assignment = h.assign(LISTS[0] as XList);
+    const assignment = h.assign(present(LISTS[0]));
     await vi.waitFor(() => expect(h.toasts.toasts.value[0]?.title).toBe("Added 1 to Design Folks"));
     h.toasts.toasts.value[0]?.actions?.find((action) => action.label === "Undo")?.run();
     await flush();
@@ -1753,13 +1756,13 @@ describe("assign toast Undo action + default-list cache fallback", () => {
     vi.spyOn(h.coach, "tryShowTip").mockRejectedValue(new Error("coach unavailable"));
     h.selection.add({ screenName: "a" });
 
-    await expect(h.assign(LISTS[0] as XList)).resolves.toBeUndefined();
+    await expect(h.assign(present(LISTS[0]))).resolves.toBeUndefined();
     await flush();
   });
 
   it("an empty selection is a no-op assign", async () => {
     const h = harness();
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(h.backend.added).toEqual([]);
     expect(h.app.running.value).toBeNull();
     expect(titles(h)).toEqual([]);
@@ -1892,12 +1895,14 @@ describe("assign toast Undo action + default-list cache fallback", () => {
   });
 
   it("keeps X successful when legacy migration settings writes throw or reject", async () => {
-    for (const set of [
-      (() => {
-        throw new Error("sync settings failure");
-      }) as unknown as import("@/core/settings").SettingsStore["set"],
+    const syncFailure: SettingsStore["set"] = () => {
+      throw new Error("sync settings failure");
+    };
+    const sets: Array<SettingsStore["set"]> = [
+      syncFailure,
       async () => Promise.reject(new Error("async settings failure")),
-    ]) {
+    ];
+    for (const set of sets) {
       const base = createSettings(memoryArea());
       await base.set({ defaultListId: "L1" });
       const h = harness({ settings: { ...base, set } });
@@ -1988,7 +1993,7 @@ describe("default clock fallback", () => {
   it("uses Date.now when no clock is injected", async () => {
     const h = harness({ omitNow: true });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     expect(h.backend.added).toEqual(["a"]);
     expect(h.toasts.toasts.value[0]?.title).toBe("Added 1 to Design Folks");
   });
@@ -2021,7 +2026,7 @@ function postCell(statusId: string, quoted?: string, decoyStatusId?: string): El
       : "") +
     `</article>`;
   document.body.append(wrap);
-  return wrap.querySelector("article") as Element;
+  return instanceOf(Element, wrap.querySelector("article"));
 }
 
 const savedOutcome = (
@@ -2043,11 +2048,11 @@ function saveHarness(
   const captures: (string | null)[] = [];
   const undone: SavedByGesture[] = [];
   const collections: CollectionsClient = {
-    saveToDefaultFolder: vi.fn(async (capture) => {
+    saveToDefaultFolder: vi.fn(async (capture: PostCapture) => {
       captures.push(capture.statusId);
       return typeof answer === "function" ? await answer() : answer;
     }),
-    undoSave: vi.fn(async (save) => {
+    undoSave: vi.fn(async (save: SavedByGesture) => {
       undone.push(save);
     }),
     listFolders: vi.fn(async () => []),
@@ -2092,7 +2097,7 @@ describe("save to the default Folder", () => {
     // the host's own User-Name anchor. Substituting identity() here fails the
     // assertion below.
     const host = postCell(SAVE_STATUS, "999", "999999");
-    const h = saveHarness(savedOutcome(), host.querySelector("article") as Element);
+    const h = saveHarness(savedOutcome(), instanceOf(Element, host.querySelector("article")));
     h.controller.command("save-to-default-folder");
     await settle();
     expect(h.captures).toEqual([SAVE_STATUS]);
@@ -2132,7 +2137,7 @@ describe("save to the default Folder", () => {
   it("refuses a post whose durable identity cannot be read", async () => {
     const wrap = document.createElement("div");
     wrap.innerHTML = `<article data-testid="tweet"><div data-testid="tweetText">no link</div></article>`;
-    const h = saveHarness(savedOutcome(), wrap.querySelector("article") as Element);
+    const h = saveHarness(savedOutcome(), instanceOf(Element, wrap.querySelector("article")));
 
     h.controller.command("save-to-default-folder");
     await settle();
@@ -2193,7 +2198,7 @@ describe("save to the default Folder", () => {
         await firstAdd.promise;
       }
     };
-    const run = h.assign(LISTS[0]!);
+    const run = h.assign(present(LISTS[0]));
     await firstStarted.promise;
 
     expect(h.controller.command("save-to-default-folder")).toBe(true);
@@ -2289,8 +2294,8 @@ describe("the save path never reads the signed-in X account", () => {
     const filed = new Set<string>();
     const outcomes: DefaultSaveOutcome[] = [];
     const collections: CollectionsClient = {
-      saveToDefaultFolder: vi.fn(async (capture) => {
-        const statusId = capture.statusId!;
+      saveToDefaultFolder: vi.fn(async (capture: PostCapture) => {
+        const statusId = present(capture.statusId);
         const outcome: DefaultSaveOutcome = filed.has(statusId)
           ? {
               status: "saved",
@@ -2470,7 +2475,7 @@ describe("Alt+B — open the Folder Picker", () => {
 
     const effect = h.folderPicker.act({ type: "choose", rowKey: "fld_a" });
     expect(effect).not.toBeNull();
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
 
     expect(collections.saveToFolder).toHaveBeenCalledWith(
@@ -2513,7 +2518,7 @@ describe("Alt+B — open the Folder Picker", () => {
     await new Promise((r) => setTimeout(r, 0));
 
     const effect = h.folderPicker.act({ type: "choose", rowKey: "fld_a" });
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
 
     expect(toastTitles(h)).toContain("Already in Alpha");
@@ -2600,7 +2605,7 @@ describe("Alt+B — open the Folder Picker", () => {
     h.controller.command("open-folder-picker");
     await new Promise((r) => setTimeout(r, 0));
     const effect = h.folderPicker.act({ type: "choose", rowKey: "fld_a" });
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
     expect(toastTitles(h)).toEqual(["Can't save this post — X exposed no link for it"]);
     expect(h.undo.trigger()).toBe(false);
@@ -2632,7 +2637,7 @@ describe("Alt+B — open the Folder Picker", () => {
     h.controller.command("open-folder-picker");
     await new Promise((r) => setTimeout(r, 0));
     const effect = h.folderPicker.act({ type: "choose", rowKey: "fld_a" });
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
     // The toast's own Undo button, not the keyboard path.
     h.toasts.toasts.value[0]?.actions?.[0]?.run();
@@ -2665,7 +2670,7 @@ describe("Alt+B — open the Folder Picker", () => {
     r.controller.command("open-folder-picker");
     await new Promise((resolve) => setTimeout(resolve, 0));
     const retryEffect = r.folderPicker.act({ type: "choose", rowKey: "fld_a" });
-    await r.controller.folderPickerEffect(retryEffect!);
+    await r.controller.folderPickerEffect(present(retryEffect));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(toastTitles(r)).toEqual(["Couldn't save this post"]);
     r.toasts.toasts.value[0]?.actions?.[0]?.run();
@@ -2733,7 +2738,7 @@ describe("save gestures work in thread pages (filter out of scope)", () => {
 
     const effect = folderPicker.act({ type: "choose", rowKey: "fld_a" });
     expect(effect).not.toBeNull();
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
 
     expect(collections.saveToFolder).toHaveBeenCalledOnce();
@@ -2758,7 +2763,7 @@ describe("save gestures work in thread pages (filter out of scope)", () => {
 
     const effect = folderPicker.act({ type: "choose", rowKey: "fld_a" });
     expect(effect).not.toBeNull();
-    await h.controller.folderPickerEffect(effect!);
+    await h.controller.folderPickerEffect(present(effect));
     await new Promise((r) => setTimeout(r, 0));
 
     expect(collections.saveToFolder).toHaveBeenCalledOnce();
@@ -2775,18 +2780,18 @@ describe("state-machine regressions (docs/state-machines.md)", () => {
       savedOutcome({ statusId: "111", folderName: "Research" }),
       savedOutcome({ statusId: "222", folderName: "Research" }),
     ];
-    const h = saveHarness(async () => answers.shift() as DefaultSaveOutcome, postCell(SAVE_STATUS));
+    const h = saveHarness(async () => present(answers.shift()), postCell(SAVE_STATUS));
     h.controller.command("save-to-default-folder");
     await settle();
     h.controller.command("save-to-default-folder");
     await settle();
     const [first, second] = h.toasts.toasts.value;
 
-    h.toasts.act(first!.id, undoIndex(first));
+    h.toasts.act(present(first).id, undoIndex(first));
     await settle();
     expect(h.undone.map((save) => save.statusId)).toEqual(["111"]);
 
-    h.toasts.act(second!.id, undoIndex(second));
+    h.toasts.act(present(second).id, undoIndex(second));
     await settle();
     expect(h.undone.map((save) => save.statusId)).toEqual(["111", "222"]);
   });
@@ -2795,12 +2800,12 @@ describe("state-machine regressions (docs/state-machines.md)", () => {
     const filter = createFilterStore({ storage: memoryArea(), navLanguages: ["en"] });
     const h = harness({ filter });
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     const toast = h.toasts.toasts.value[0];
     h.controller.command("toggle-filter");
     const enabledAfterToggle = filter.state.value.enabled;
 
-    h.toasts.act(toast!.id, undoIndex(toast));
+    h.toasts.act(present(toast).id, undoIndex(toast));
     await flush();
 
     expect(h.backend.removed).toEqual(["a"]);
@@ -2811,7 +2816,7 @@ describe("state-machine regressions (docs/state-machines.md)", () => {
   it("an assignment chosen while an Undo is running closes the picker and runs afterwards", async () => {
     const h = harness();
     h.selection.add({ screenName: "a" });
-    await h.assign(LISTS[0] as XList);
+    await h.assign(present(LISTS[0]));
     const gate = deferred<void>();
     h.backend.removeMember = async (_list, author) => {
       await gate.promise;
@@ -2822,7 +2827,7 @@ describe("state-machine regressions (docs/state-machines.md)", () => {
 
     h.selection.add({ screenName: "b" });
     h.controller.openPicker();
-    const chosen = h.assign(LISTS[1] as XList);
+    const chosen = h.assign(present(LISTS[1]));
     await flush();
     expect(h.app.pickerOpen.value).toBe(false);
     expect(h.backend.added).toEqual(["a"]);

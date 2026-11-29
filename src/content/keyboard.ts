@@ -104,8 +104,8 @@ function parseCombo(combo: string): ComboSpec | null {
     .split("+")
     .map((part) => part.trim())
     .filter(Boolean);
-  if (parts.length === 0) return null;
-  const key = parts.at(-1)!;
+  const key = parts.at(-1);
+  if (key === undefined) return null;
   const modifiers = parts.slice(0, -1).map((part) => part.toLowerCase());
   if (!key || key.includes("+") || new Set(modifiers).size !== modifiers.length) return null;
   if (modifiers.some((part) => !["alt", "ctrl", "meta", "shift", "mod"].includes(part))) {
@@ -182,10 +182,9 @@ export function matchesCombo(e: KeyboardEvent, combo: string): boolean {
 
 /** "KeyN" → "n", "Digit3" → "3" — physical-key fallback for Alt combos. */
 function keyFromCode(code: string): string | null {
-  const letter = /^Key([A-Z])$/.exec(code);
-  if (letter) return (letter[1] as string).toLowerCase();
-  const digit = /^Digit([0-9])$/.exec(code);
-  return digit ? (digit[1] as string) : null;
+  const letter = /^Key([A-Z])$/.exec(code)?.[1];
+  if (letter) return letter.toLowerCase();
+  return /^Digit([0-9])$/.exec(code)?.[1] ?? null;
 }
 
 export function eventToCombo(e: KeyboardEvent): string {
@@ -206,9 +205,10 @@ export function eventToCombo(e: KeyboardEvent): string {
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  if (!el) return false;
-  return el.isContentEditable === true || /^(input|textarea|select)$/i.test(el.tagName ?? "");
+  if (!target) return false;
+  const editable = "isContentEditable" in target && target.isContentEditable === true;
+  const tagName = "tagName" in target && typeof target.tagName === "string" ? target.tagName : "";
+  return editable || /^(input|textarea|select)$/i.test(tagName);
 }
 
 export interface KeyboardLayerOptions {
@@ -244,7 +244,7 @@ export function installKeyboardLayer(opts: KeyboardLayerOptions): () => void {
   const handler = (e: KeyboardEvent): void => {
     // Lasso's own driver synthesizes Escape to dismiss stuck X menus — that is
     // cleanup aimed at X, not user input for this layer.
-    if ((e as unknown as Record<string, unknown>)[SYNTHETIC_EVENT_FLAG]) return;
+    if (Reflect.get(e, SYNTHETIC_EVENT_FLAG) === true) return;
     // composedPath()[0] sees inside open shadow roots (e.g. the ListPicker's filter
     // input), where e.target is retargeted to the shadow host and looks non-editable.
     // No isComposing bail: macOS marks the Option+N dead-key keydown as composing,

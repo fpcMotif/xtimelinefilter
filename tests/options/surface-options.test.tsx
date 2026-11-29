@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "bun:test";
 import { fireEvent, render } from "@testing-library/preact";
 
 import { createFilterStore } from "@/core/filter-store";
+import { instanceOf } from "@/core/narrow";
 import { DEFAULT_SETTINGS } from "@/core/settings";
 import { PresetManager, SurfaceOptions } from "@/options/SurfaceOptions";
 
@@ -47,7 +48,9 @@ describe("SurfaceOptions", () => {
       />,
     );
 
-    expect((r.getByLabelText(/palette hotkey/i) as HTMLInputElement).value).toBe("ctrl+shift+k");
+    expect(instanceOf(HTMLInputElement, r.getByLabelText(/palette hotkey/i)).value).toBe(
+      "ctrl+shift+k",
+    );
   });
 });
 

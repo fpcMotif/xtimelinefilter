@@ -21,11 +21,16 @@ export function hostOwn(article: Element, selector: string): Element | undefined
 export function readVisibleText(node: Node): string {
   let out = "";
   node.childNodes.forEach((n) => {
-    if (n.nodeType === 3) out += (n as Text).data;
-    else if (n.nodeName === "IMG") out += (n as HTMLImageElement).alt;
-    else if (n.nodeType === 1) out += readVisibleText(n);
+    if (n.nodeType === 3) out += n.nodeValue ?? "";
+    else if (isElementNode(n)) {
+      out += n.nodeName === "IMG" ? (n.getAttribute("alt") ?? "") : readVisibleText(n);
+    }
   });
   return out;
+}
+
+function isElementNode(node: Node): node is Element {
+  return node.nodeType === 1;
 }
 
 /** Visible text, whitespace-collapsed; undefined when nothing legible is left. */

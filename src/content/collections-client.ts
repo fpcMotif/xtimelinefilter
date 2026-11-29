@@ -40,26 +40,26 @@ const TYPE = "lasso:collections";
 /**
  * A fence minted at the start of each gesture, refused if Clear intervenes.
  *
- * The casts here are safe because `requestCollections` IS the validator: it
- * re-checks every response against the operation's exact key set and throws
- * before returning, so a narrowing guard on top would be unreachable.
+ * `requestCollections` already checks each response against the operation's
+ * exact key set and throws before returning. The `in` checks here narrow its
+ * union return type, and their throws cannot fire for a valid reply.
  */
-async function token() {
-  const response = (await requestCollections({ type: TYPE, operation: "begin" })) as {
-    token: CacheObservation;
-  };
+async function token(): Promise<CacheObservation> {
+  const response = await requestCollections({ type: TYPE, operation: "begin" });
+  if (!("token" in response)) throw new Error("Invalid collections response");
   return response.token;
 }
 
 export function createCollectionsClient(): CollectionsClient {
   return {
     async saveToDefaultFolder(capture) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "save-to-default-folder",
         capture,
         token: await token(),
-      })) as { defaultSave: DefaultSaveOutcome };
+      });
+      if (!("defaultSave" in response)) throw new Error("Invalid collections response");
       return response.defaultSave;
     },
 
@@ -91,31 +91,36 @@ export function createCollectionsClient(): CollectionsClient {
     },
 
     async listFolders() {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "list-folders",
         includeDeleted: false,
-      })) as { folders: Folder[] };
+      });
+      if (!("folders" in response)) throw new Error("Invalid collections response");
       return response.folders;
     },
 
     async foldersHolding(statusId) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "folders-holding",
         statusId,
-      })) as { folderIds: string[] };
+      });
+      if (!("folderIds" in response)) throw new Error("Invalid collections response");
       return response.folderIds;
     },
 
     async saveToFolder(folderId, capture) {
-      const response = (await requestCollections({
+      const response = await requestCollections({
         type: TYPE,
         operation: "save-post",
         folderId,
         capture,
         token: await token(),
-      })) as { outcome: SaveOutcome; createdSavedPost: boolean };
+      });
+      if (!("outcome" in response && "createdSavedPost" in response)) {
+        throw new Error("Invalid collections response");
+      }
       return { ...response.outcome, createdSavedPost: response.createdSavedPost };
     },
   };

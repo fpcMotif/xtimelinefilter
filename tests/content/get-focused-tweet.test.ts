@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 
 import { getFocusedTweet } from "@/content/get-focused-tweet";
+import { instanceOf } from "@/core/narrow";
 
 function mount(html: string): void {
   document.body.innerHTML = html;
@@ -45,7 +46,7 @@ describe("getFocusedTweet", () => {
 
   it("falls back to document.activeElement's closest tweet", () => {
     mount(tweet("t1", "jack"));
-    (document.getElementById("t1") as HTMLElement).focus();
+    instanceOf(HTMLElement, document.getElementById("t1")).focus();
     expect(getFocusedTweet(document)?.id).toBe("t1");
   });
 
@@ -60,7 +61,7 @@ describe("getFocusedTweet", () => {
     // would once a descendant of the tweet holds focus without the tweet
     // itself — or document.activeElement — being reachable via .closest().
     mount(tweet("t1", "jack"));
-    const article = document.getElementById("t1") as HTMLElement;
+    const article = instanceOf(HTMLElement, document.getElementById("t1"));
     const spy = vi
       .spyOn(document, "querySelector")
       .mockImplementation((selector: string) =>

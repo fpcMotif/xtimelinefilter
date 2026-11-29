@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { convexTest } from "convex-test";
 import * as fc from "fast-check";
 
+import { present } from "@/core/narrow";
+
 import { api } from "../../../convex/_generated/api";
 import schema from "../../../convex/schema";
 
 const DEVICE_KEY = "property-replica-device-key";
-const modules = (
-  import.meta as unknown as { glob(pattern: string): Record<string, () => Promise<unknown>> }
-).glob("../../../convex/**/*.*s");
+const modules = import.meta.glob("../../../convex/**/*.*s");
 
 interface Change {
   revision: number;
@@ -44,7 +44,7 @@ async function drain(pager: Pager, pageLimits: number[]): Promise<Change[][]> {
   const pages: Change[][] = [];
   let cursor = 0;
   for (let index = 0; index < 64; index += 1) {
-    const page = await pager(cursor, pageLimits[index % pageLimits.length]!);
+    const page = await pager(cursor, present(pageLimits[index % pageLimits.length]));
     pages.push(page.changes);
     cursor = page.cursor;
     if (page.done) return pages;

@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 
+import { currentChrome, installGlobal } from "@tests/helpers/fakes";
+import type * as PreactModule from "preact";
+
+import { isRecord } from "@/core/is-record";
+import { present } from "@/core/narrow";
 import type { TabState } from "@/popup/PopupApp";
 
 // Mock preact's render so we can capture the callbacks the entry hands to
 // PopupApp (tab actions plus Mirror read/watch) and drive each branch
 // directly — the entry's whole job is wiring those to chrome.tabs / chrome.runtime
 // and the mirror-status store.
-const { render } = vi.hoisted(() => ({ render: vi.fn() }));
+const { render } = vi.hoisted(() => ({
+  render: vi.fn<(vnode: unknown, container: unknown) => void>(),
+}));
 vi.mock("preact", async () => {
-  const actual = await vi.importActual<typeof import("preact")>("preact");
+  const actual = await vi.importActual<typeof PreactModule>("preact");
   return { ...actual, render };
 });
 
@@ -33,6 +40,10 @@ type PopupProps = {
   savedSummary(): Promise<{ folders: number; savedPosts: number } | null>;
 };
 
+function isPopupProps(value: unknown): value is PopupProps {
+  return isRecord(value) && typeof value.queryState === "function";
+}
+
 let query: ReturnType<typeof vi.fn>;
 let sendMessage: ReturnType<typeof vi.fn>;
 let openOptionsPage: ReturnType<typeof vi.fn>;
@@ -43,12 +54,14 @@ async function loadProps(): Promise<PopupProps> {
   render.mockClear();
   vi.resetModules();
   await import("@/popup/main");
-  const [vnode] = render.mock.calls[0] as [{ props: PopupProps }];
-  return vnode.props;
+  const [vnode] = present(render.mock.calls[0]);
+  const props = isRecord(vnode) ? vnode.props : undefined;
+  if (!isPopupProps(props)) throw new TypeError("popup entry rendered without PopupProps");
+  return props;
 }
 
 beforeEach(() => {
-  previousChrome = globalThis.chrome;
+  previousChrome = currentChrome();
   query = vi.fn(async () => [{ id: 1 }]);
   sendMessage = vi.fn(async () => ({ awake: true }));
   openOptionsPage = vi.fn();
@@ -56,15 +69,15 @@ beforeEach(() => {
   mirrorStore.read.mockClear();
   mirrorStore.subscribe.mockClear();
   readSavedSummary.mockClear();
-  globalThis.chrome = {
-    ...(previousChrome as typeof chrome),
+  installGlobal("chrome", {
+    ...(isRecord(previousChrome) ? previousChrome : {}),
     tabs: { query, sendMessage },
     runtime: { openOptionsPage },
-  } as unknown as typeof chrome;
+  });
 });
 
 afterEach(() => {
-  globalThis.chrome = previousChrome as typeof chrome;
+  installGlobal("chrome", previousChrome);
   vi.restoreAllMocks();
 });
 
