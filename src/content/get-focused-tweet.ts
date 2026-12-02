@@ -23,7 +23,7 @@ export function getFocusedTweet(doc: Document = document): Element | null {
     return fromActive;
   }
 
-  const fromFocusWithin = doc.querySelector(`${Selectors.TWEET}:focus-within`);
+  const fromFocusWithin = doc.querySelector(`:is(${Selectors.TWEET}):focus-within`);
   if (fromFocusWithin) {
     return fromFocusWithin;
   }

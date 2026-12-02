@@ -8,6 +8,7 @@ import { fetchMembershipListIds, fetchOwnedLists } from "./lists-provider";
 import { createLiveXListApi, type LiveXListApi } from "./live";
 import { blockUser, muteUser, unmuteUser } from "./rest-api";
 import type { XList, XListApiSource } from "./types";
+import { createApiHostFailover } from "./x-http";
 
 /**
  * One page-scoped X capability. It hides session auth, same-origin fetch,
@@ -48,7 +49,9 @@ export interface XPageClientOptions {
  */
 export function createXPageClient(options: XPageClientOptions): XPageClient {
   const doc = options.document ?? document;
-  const pageFetch = options.fetch ?? window.fetch.bind(window);
+  const rawFetch = options.fetch ?? window.fetch.bind(window);
+  // One failover per page, so every X capability shares the host that answers.
+  const pageFetch = createApiHostFailover(rawFetch);
   const auth = createDocumentAuth({
     getCookie: options.getCookie ?? (() => doc.cookie),
   });

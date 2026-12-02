@@ -228,7 +228,8 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-testid"],
+      // data-testid flips like→unlike on legacy X; the rebuilt app flips aria-pressed.
+      attributeFilter: ["data-testid", "aria-pressed"],
     });
 
   let disposed = false;

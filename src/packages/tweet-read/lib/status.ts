@@ -1,4 +1,4 @@
-import { PERMALINK_RE, X_PERMALINK_HOST_RE } from "@/content/selectors";
+import { PERMALINK_RE, REBUILT_APP, Selectors, X_PERMALINK_HOST_RE } from "@/content/selectors";
 
 /**
  * The shared status-anchor / permalink parsing core for the tweet-read module —
@@ -48,6 +48,30 @@ export function parseHostedPermalink(a: Element): { screenName: string; tweetId:
   } catch {
     return null;
   }
+}
+
+/**
+ * The rebuilt X app has no <time> or User-Name block. A timeline post sits in
+ * a `div[role="link"][data-href="/<handle>/status/<id>"]` wrapper (a quote has
+ * its own); the focal post of a status page has none, so fall back to the first
+ * status link whose nearest post is this one.
+ */
+export function rebuiltPermalink(article: Element): { screenName: string; tweetId: string } | null {
+  if (!article.matches(`${REBUILT_APP} article`)) return null;
+  const wrapper = article.parentElement;
+  const href = wrapper?.matches('[role="link"][data-href]')
+    ? wrapper.getAttribute("data-href")
+    : null;
+  if (href) {
+    const fromWrapper = permalinkParts(href.match(PERMALINK_RE));
+    if (fromWrapper) return fromWrapper;
+  }
+  for (const a of article.querySelectorAll('a[href*="/status/"]')) {
+    if (a.closest(Selectors.TWEET) !== article) continue;
+    const pl = parseHostedPermalink(a);
+    if (pl) return pl;
+  }
+  return null;
 }
 
 /** Loose status id from the first /status/ anchor (digits only). Used by identity(). */
