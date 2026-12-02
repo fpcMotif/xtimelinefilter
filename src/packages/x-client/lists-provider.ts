@@ -90,16 +90,22 @@ function nextCursorOf(page: Record<string, unknown>): string | null {
     : null;
 }
 
+const LIST_QUERY_PARAMS = {
+  count: "1000",
+  skip_status: "true",
+  include_entities: "false",
+};
+
 function ownershipsUrl(cursor: string): string {
-  const params = new URLSearchParams({ count: "1000", cursor });
+  const params = new URLSearchParams({ ...LIST_QUERY_PARAMS, cursor });
   return `https://x.com/i/api/1.1/lists/ownerships.json?${params}`;
 }
 
 function membershipsUrl(screenName: string, cursor: string): string {
   const params = new URLSearchParams({
+    ...LIST_QUERY_PARAMS,
     screen_name: screenName,
     filter_to_owned_lists: "true",
-    count: "1000",
     cursor,
   });
   return `https://x.com/i/api/1.1/lists/memberships.json?${params}`;
