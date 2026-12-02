@@ -595,4 +595,53 @@ describe("syncedStore", () => {
       expect(store.current()).toEqual(DEFAULTS);
     });
   });
+
+  it("skips area.set on duplicate writes once authority is known", async () => {
+    const area = fakeStorage();
+    const set = vi.spyOn(area, "set");
+    const store = syncedStore<Shape>(KEY, DEFAULTS, area);
+
+    await store.hydrate();
+    await expect(store.write({ ...DEFAULTS })).resolves.toEqual(DEFAULTS);
+    expect(set).not.toHaveBeenCalled();
+
+    const updated = { a: 5, b: "k" };
+    await expect(store.write(updated)).resolves.toEqual(updated);
+    await expect(store.write({ ...updated })).resolves.toEqual(updated);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
+  it("encodes writes and decodes reads and external changes through an injected codec", async () => {
+    const bridge = installOnChanged();
+    try {
+      const area = fakeStorage({ [KEY]: { a: 3 } });
+      const set = vi.spyOn(area, "set");
+      const store = syncedStore<Shape>(KEY, DEFAULTS, area, "sync", {
+        encode: (value) => (value.a === DEFAULTS.a ? {} : { a: value.a }),
+        decode: (raw) => {
+          const record = typeof raw === "object" && raw !== null ? (raw as Partial<Shape>) : {};
+          return {
+            a: typeof record.a === "number" ? record.a : DEFAULTS.a,
+            b: typeof record.b === "string" ? record.b : DEFAULTS.b,
+          };
+        },
+      });
+      const cb = vi.fn();
+      store.onExternalChange(cb);
+
+      await store.hydrate();
+      expect(store.current()).toEqual({ a: 3, b: "x" });
+
+      await store.write({ a: 9, b: "x" });
+      expect(set).toHaveBeenCalledWith({ [KEY]: { a: 9 } });
+
+      bridge.emit({ a: 9 });
+      expect(cb).not.toHaveBeenCalled();
+
+      bridge.emit({ a: 12 }, "sync", { a: 9 });
+      expect(cb).toHaveBeenCalledWith({ a: 12, b: "x" }, { a: 9, b: "x" });
+    } finally {
+      bridge.restore();
+    }
+  });
 });

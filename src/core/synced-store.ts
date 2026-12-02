@@ -49,11 +49,17 @@ interface PendingWrite<T> {
   supersededByExternalEvent: boolean;
 }
 
+export interface SyncedStoreCodec<T> {
+  encode(value: T): unknown;
+  decode(raw: unknown): T;
+}
+
 export function syncedStore<T extends object>(
   key: string,
   defaults: T,
   area: StorageLike,
   areaName: "sync" | "local" = "sync",
+  codec?: SyncedStoreCodec<T>,
 ): SyncedStore<T> {
   let confirmed: T = defaults;
   let cache: T = confirmed;
@@ -73,6 +79,7 @@ export function syncedStore<T extends object>(
   let confirmedRevision = 0;
 
   const merge = (raw: unknown): T => {
+    if (codec) return codec.decode(raw);
     const stored = (isPlainObject(raw) ? raw : {}) as Partial<T>;
     const out = { ...defaults, ...stored };
     // Backfill nested object defaults one level deep: a shallow spread lets a
@@ -215,8 +222,11 @@ export function syncedStore<T extends object>(
         write.persistenceEpoch = externalEpoch;
         write.supersededByExternalEvent = false;
         updateCache();
+        if (authorityKnown && samePayload(confirmed, next)) {
+          return Promise.resolve();
+        }
         try {
-          return Promise.resolve(area.set({ [key]: next }));
+          return Promise.resolve(area.set({ [key]: codec ? codec.encode(next) : next }));
         } catch (error) {
           return Promise.reject(error);
         }
