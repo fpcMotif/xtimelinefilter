@@ -186,6 +186,44 @@ describe("settings domain", () => {
     expect(encodeSettings({ ...DEFAULT_SETTINGS, ...OFF }, {})).not.toHaveProperty(
       "convexDeviceKey",
     );
+    expect(encodeSettings({ ...DEFAULT_SETTINGS, ...OFF }, {})).toEqual({});
+
+    const customized: LassoSettings = {
+      ...DEFAULT_SETTINGS,
+      ...OFF,
+      backend: "graphql",
+      activation: "on-demand",
+      highContrast: true,
+      defaultFolderId: "fld_abc",
+      surfaces: { pill: false, palette: true },
+      pillPosition: { x: 10, y: 20 },
+      paletteHotkey: "mod+k",
+    };
+    const encoded = encodeSettings(customized, {});
+    expect(encoded).toEqual({
+      backend: "graphql",
+      activation: "on-demand",
+      highContrast: true,
+      defaultFolderId: "fld_abc",
+      surfaces: { pill: false, palette: true },
+      pillPosition: { x: 10, y: 20 },
+      paletteHotkey: "mod+k",
+    });
+    expect(normalizeSettings(encoded)).toEqual(customized);
+
+    const partialSurfaces = encodeSettings(
+      { ...DEFAULT_SETTINGS, ...OFF, surfaces: { pill: true, palette: true } },
+      {},
+    );
+    expect(partialSurfaces).toEqual({ surfaces: { palette: true } });
+    expect(normalizeSettings(partialSurfaces).surfaces).toEqual({ pill: true, palette: true });
+
+    const partialPosition = encodeSettings(
+      { ...DEFAULT_SETTINGS, ...OFF, pillPosition: { x: 24, y: 120 } },
+      {},
+    );
+    expect(partialPosition).toEqual({ pillPosition: { y: 120 } });
+    expect(normalizeSettings(partialPosition).pillPosition).toEqual({ x: 24, y: 120 });
   });
 
   it("repairs a stale external Mirror id and rejects an empty minted id", () => {
@@ -212,6 +250,11 @@ describe("settings domain", () => {
         () => "minted",
       ).settings,
     ).toMatchObject({ mirrorConfigId: "minted" });
+    expect(transitionSettings("corrupt", () => "minted").settings).toMatchObject({
+      backend: "rest",
+      activation: "auto",
+      highContrast: false,
+    });
   });
 });
 

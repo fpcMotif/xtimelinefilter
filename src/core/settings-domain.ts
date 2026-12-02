@@ -275,14 +275,25 @@ export function encodeSettings(
   patch?: SettingsPatch,
 ): Record<string, unknown> {
   const previous = isRecord(raw) ? raw : {};
-  const stored: RecordValue = {
-    backend: settings.backend,
-    activation: settings.activation,
-    highContrast: settings.highContrast,
-    surfaces: { ...settings.surfaces },
-    pillPosition: { ...settings.pillPosition },
-    paletteHotkey: settings.paletteHotkey,
-  };
+  const stored: RecordValue = {};
+  if (settings.backend !== DEFAULT_SETTINGS.backend) stored.backend = settings.backend;
+  if (settings.activation !== DEFAULT_SETTINGS.activation) stored.activation = settings.activation;
+  if (settings.highContrast !== DEFAULT_SETTINGS.highContrast)
+    stored.highContrast = settings.highContrast;
+  const surfaces: RecordValue = {};
+  if (settings.surfaces.pill !== DEFAULT_SETTINGS.surfaces.pill)
+    surfaces.pill = settings.surfaces.pill;
+  if (settings.surfaces.palette !== DEFAULT_SETTINGS.surfaces.palette)
+    surfaces.palette = settings.surfaces.palette;
+  if (Object.keys(surfaces).length > 0) stored.surfaces = surfaces;
+  const pillPosition: RecordValue = {};
+  if (settings.pillPosition.x !== DEFAULT_SETTINGS.pillPosition.x)
+    pillPosition.x = settings.pillPosition.x;
+  if (settings.pillPosition.y !== DEFAULT_SETTINGS.pillPosition.y)
+    pillPosition.y = settings.pillPosition.y;
+  if (Object.keys(pillPosition).length > 0) stored.pillPosition = pillPosition;
+  if (settings.paletteHotkey !== DEFAULT_SETTINGS.paletteHotkey)
+    stored.paletteHotkey = settings.paletteHotkey;
   if (settings.defaultList) stored.defaultList = { ...settings.defaultList };
   if (settings.defaultListId !== undefined) stored.defaultListId = settings.defaultListId;
   if (settings.defaultFolderId !== undefined) stored.defaultFolderId = settings.defaultFolderId;
