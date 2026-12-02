@@ -659,4 +659,44 @@ describe("GraphqlCatalogResolver", () => {
       createGraphqlCatalogResolver({ fetch: asFetch(fetch), cache, fallback: FALLBACK }).resolve(),
     ).resolves.toEqual(LIVE);
   });
+
+  it("coalesces concurrent resolve calls into one scrape", async () => {
+    const mainGate = deferred<string>();
+    const cache = createMemoryCatalogCache();
+    const readSpy = vi.spyOn(cache, "read");
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === HOME) return new Response(html);
+      if (url === MAIN) return new Response(await mainGate.promise);
+      return new Response("missing", { status: 404 });
+    });
+    const resolver = createGraphqlCatalogResolver({
+      fetch: asFetch(fetch),
+      cache,
+      fallback: FALLBACK,
+    });
+
+    const pending = Promise.all([resolver.resolve(), resolver.resolve(), resolver.resolve()]);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(MAIN, { credentials: "include" }));
+    mainGate.resolve(bundle);
+
+    await expect(pending).resolves.toEqual([LIVE, LIVE, LIVE]);
+    expect(readSpy).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates bundle URLs listed as both entry scripts and candidate chunks", async () => {
+    const loggedIn = "https://abs.twimg.com/responsive-web/client-web/bundle.LoggedInMain.abca.js";
+    const dupHtml = `<script src="${MAIN}"></script><script src="${loggedIn}"></script><script>.u=e=>""+(({1:"bundle.LoggedInMain"})[e]||e)+"."+({1:"abc"})[e]+"a.js"</script>`;
+    const fetch = fetcher({ [HOME]: dupHtml, [MAIN]: bundle, [loggedIn]: bundle });
+
+    await expect(
+      createGraphqlCatalogResolver({
+        fetch: asFetch(fetch),
+        cache: createMemoryCatalogCache(),
+        fallback: FALLBACK,
+      }).resolve(),
+    ).resolves.toEqual(LIVE);
+    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HOME, MAIN, loggedIn]);
+  });
 });

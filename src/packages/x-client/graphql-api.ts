@@ -19,6 +19,8 @@ import { authHeaders, ensureOk, GRAPHQL_PROFILE } from "./x-http";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+const MAX_CACHED_USER_IDS = 512;
+
 class CatalogMismatchError extends Error {}
 
 export interface GraphqlDeps {
@@ -46,6 +48,8 @@ const catalogsEqual = (left: GraphqlOperationCatalog, right: GraphqlOperationCat
 /** Explicit opt-in X GraphQL backend. Each request uses its own atomic descriptor. */
 export class GraphqlXListApi implements XListApi {
   readonly evidence = "server-response" as const;
+  private readonly userIds = new Map<string, string>();
+  private readonly pendingUserIds = new Map<string, Promise<string | null>>();
 
   constructor(
     private readonly getCredentials: () => Credentials,
@@ -66,14 +70,38 @@ export class GraphqlXListApi implements XListApi {
     );
   }
 
+  private cachedUserId(key: string): string | undefined {
+    const cached = this.userIds.get(key);
+    if (cached === undefined) return undefined;
+    this.userIds.delete(key);
+    this.userIds.set(key, cached);
+    return cached;
+  }
+
+  private rememberUserId(key: string, userId: string): void {
+    this.userIds.delete(key);
+    if (this.userIds.size >= MAX_CACHED_USER_IDS) {
+      for (const oldest of this.userIds.keys()) {
+        this.userIds.delete(oldest);
+        break;
+      }
+    }
+    this.userIds.set(key, userId);
+  }
+
   private async requireUserId(author: TweetAuthor): Promise<string> {
-    const userId = author.userId ?? (await this.resolveUserId(author.screenName));
+    const key = author.screenName.trim().toLowerCase();
+    if (author.userId) this.rememberUserId(key, author.userId);
+    const userId =
+      author.userId ?? this.cachedUserId(key) ?? (await this.resolveUserId(author.screenName, key));
     if (!userId) throw new XApiError("not-found", `Could not resolve @${author.screenName}`);
     return userId;
   }
 
-  private async resolveUserId(screenName: string): Promise<string | null> {
-    return this.withCatalogRetry(async (catalog) => {
+  private resolveUserId(screenName: string, key: string): Promise<string | null> {
+    const pending = this.pendingUserIds.get(key);
+    if (pending) return pending;
+    const lookup = this.withCatalogRetry(async (catalog) => {
       const descriptor = catalog.UserByScreenName;
       const params = new URLSearchParams({
         variables: JSON.stringify({ screen_name: screenName, withSafetyModeUserFields: true }),
@@ -90,7 +118,16 @@ export class GraphqlXListApi implements XListApi {
       const data = await this.requireData(res, "UserByScreenName");
       const restId = (data as { user?: { result?: { rest_id?: unknown } } }).user?.result?.rest_id;
       return typeof restId === "string" ? restId : null;
-    });
+    })
+      .then((userId) => {
+        if (userId) this.rememberUserId(key, userId);
+        return userId;
+      })
+      .finally(() => {
+        this.pendingUserIds.delete(key);
+      });
+    this.pendingUserIds.set(key, lookup);
+    return lookup;
   }
 
   /** One refresh after a missing endpoint or narrow required-feature/toggle gateway failure. */
