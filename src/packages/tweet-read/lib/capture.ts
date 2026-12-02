@@ -7,7 +7,7 @@ import {
 
 import { handleFromAvatarContainer, hostOwn, isHostOwn, readCollapsedText } from "./dom";
 import { safe } from "./guard";
-import { parseHostedPermalink } from "./status";
+import { parseHostedPermalink, rebuiltPermalink } from "./status";
 
 type MediaKind = "photo" | "video";
 
@@ -57,7 +57,7 @@ function readPermalink(article: Element) {
     const pl = parseHostedPermalink(a);
     if (pl) return pl;
   }
-  return null;
+  return rebuiltPermalink(article);
 }
 
 function readAuthor(article: Element, screenName: string | undefined): TweetCapture["author"] {
@@ -109,11 +109,14 @@ function mediaEntry(kind: MediaKind, url: string | undefined): TweetCapture["med
   return url ? { kind, url } : { kind };
 }
 
+// Rebuilt-app media hooks match the <img>/<video> itself, not a wrapper.
 function photoUrl(el: Element): string | undefined {
+  if (el.matches(CaptureSelectors.MEDIA_IMG)) return el.getAttribute("src") ?? undefined;
   return el.querySelector(CaptureSelectors.MEDIA_IMG)?.getAttribute("src") ?? undefined;
 }
 
 function videoUrl(el: Element): string | undefined {
+  if (el.matches(CaptureSelectors.VIDEO_POSTER)) return el.getAttribute("poster") ?? undefined;
   return (
     el.querySelector(CaptureSelectors.VIDEO_POSTER)?.getAttribute("poster") ??
     el.querySelector(CaptureSelectors.MEDIA_IMG)?.getAttribute("src") ??

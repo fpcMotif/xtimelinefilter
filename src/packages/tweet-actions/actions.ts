@@ -1,3 +1,4 @@
+import { Selectors } from "@/content/selectors";
 import { isRecord } from "@/core/is-record";
 import {
   PAGE_ACTIVATE_CHANNEL,
@@ -12,9 +13,7 @@ const textOf = (el: Element): string => el.textContent;
 const isHtmlElement = (el: Element): el is HTMLElement =>
   "click" in el && typeof el.click === "function";
 
-const TWEET = 'article[data-testid="tweet"]';
-const CELL = 'div[data-testid="cellInnerDiv"]';
-const CARET = '[data-testid="caret"]';
+const { TWEET, CELL, TWEET_CARET: CARET } = Selectors;
 const MENU = '[role="menu"]';
 const MENUITEM = '[role="menuitem"]';
 const DROPDOWN = '[data-testid="Dropdown"]';

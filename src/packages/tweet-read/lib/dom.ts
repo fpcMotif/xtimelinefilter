@@ -42,7 +42,8 @@ export function readCollapsedText(node: Node): string | undefined {
 /** The handle X encodes in an avatar container's testid suffix. */
 export function handleFromAvatarContainer(el: Element | null | undefined): string | undefined {
   const tid = el?.getAttribute("data-testid");
-  return tid?.startsWith(AVATAR_CONTAINER_PREFIX)
-    ? tid.slice(AVATAR_CONTAINER_PREFIX.length)
-    : undefined;
+  if (tid?.startsWith(AVATAR_CONTAINER_PREFIX)) return tid.slice(AVATAR_CONTAINER_PREFIX.length);
+  // Rebuilt app: the avatar <img alt="@handle"> carries the handle.
+  const alt = el?.querySelector('img[alt^="@"]')?.getAttribute("alt")?.slice(1);
+  return alt && /^[A-Za-z0-9_]{1,15}$/.test(alt) ? alt : undefined;
 }

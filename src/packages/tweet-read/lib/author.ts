@@ -1,8 +1,8 @@
-import { Selectors } from "@/content/selectors";
+import { REBUILT_APP, Selectors } from "@/content/selectors";
 import type { TweetAuthor } from "@/core/selection-store";
 
 import { handleFromAvatarContainer, readCollapsedText } from "./dom";
-import { parsePermalink, pathnameOf } from "./status";
+import { parsePermalink, pathnameOf, rebuiltPermalink } from "./status";
 
 export type TweetType = "tweet" | "retweet" | "promoted";
 
@@ -20,7 +20,7 @@ export function author(article: Element): TweetAuthor | null {
     nameBlock?.querySelector('a[href*="/status/"]') ??
     article.querySelector("time")?.closest('a[href*="/status/"]') ??
     null;
-  const pl = authorLink ? parsePermalink(authorLink) : null;
+  const pl = (authorLink ? parsePermalink(authorLink) : null) ?? rebuiltPermalink(article);
 
   const screenName =
     pl?.screenName ?? handleFromAvatarContainer(article.querySelector(Selectors.AVATAR_CONTAINER));
@@ -43,13 +43,19 @@ export function getTweetType(article: Element): TweetType {
 }
 
 function isTweet(el: Element | null): el is Element {
-  return !!el && el.getAttribute?.("data-testid") === "tweet";
+  return !!el && el.matches(Selectors.TWEET);
 }
 
 function readDisplayName(article: Element, screenName: string): string | undefined {
-  const block = article.querySelector(Selectors.USER_NAME);
+  // A rebuilt-app focal post has no header group; its own links are the fallback.
+  const block =
+    article.querySelector(Selectors.USER_NAME) ??
+    (article.matches(`${REBUILT_APP} article`) ? article : null);
   if (!block) return undefined;
-  const nameLink = [...block.querySelectorAll("a")].find((a) => pathnameOf(a) === `/${screenName}`);
+  // The rebuilt app links the avatar to the same profile path; skip it.
+  const nameLink = [...block.querySelectorAll("a")].find(
+    (a) => pathnameOf(a) === `/${screenName}` && !a.querySelector(".x-avatar"),
+  );
   return readCollapsedText(nameLink ?? block);
 }
 

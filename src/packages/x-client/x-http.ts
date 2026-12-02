@@ -10,6 +10,50 @@ export function authHeaders(creds: Credentials): Record<string, string> {
   };
 }
 
+const LEGACY_API = "https://x.com/i/api/";
+const REBUILT_API = "https://api.x.com/";
+
+const urlOf = (input: string | URL | Request): string =>
+  typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+/**
+ * Legacy rweb calls `x.com/i/api/{1.1,graphql}/…`; X's rebuilt web app calls the
+ * same endpoints on `api.x.com/{1.1,graphql}/…`. During the country-by-country
+ * rollout either host may be the live one, so a request tries the host that last
+ * answered, then the other. It switches only on a 404 (endpoint gone, safe for
+ * any method) or, for GET, a network error; a write that may have reached X is
+ * never re-sent after a network error. The winning host sticks for the page.
+ */
+export function createApiHostFailover(base: typeof fetch): typeof fetch {
+  let preferRebuilt = false;
+  const failover = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = urlOf(input);
+    if (!url.startsWith(LEGACY_API) || input instanceof Request) return base(input, init);
+    const rebuilt = REBUILT_API + url.slice(LEGACY_API.length);
+    const [first, second] = preferRebuilt ? [rebuilt, url] : [url, rebuilt];
+    const method = (init?.method ?? "GET").toUpperCase();
+    let firstResponse: Response;
+    try {
+      firstResponse = await base(first, init);
+    } catch (error) {
+      if (method !== "GET") throw error;
+      const res = await base(second, init);
+      preferRebuilt = second === rebuilt;
+      return res;
+    }
+    if (firstResponse.status !== 404) return firstResponse;
+    let secondResponse: Response;
+    try {
+      secondResponse = await base(second, init);
+    } catch {
+      return firstResponse;
+    }
+    if (secondResponse.status !== 404) preferRebuilt = second === rebuilt;
+    return secondResponse;
+  };
+  return Object.assign(failover, { preconnect: base.preconnect });
+}
+
 /** Epoch seconds from the x-rate-limit-reset header, if present and numeric. */
 export function rateLimitResetOf(res: Response): number | undefined {
   const raw = Number(res.headers.get("x-rate-limit-reset"));
