@@ -49,6 +49,7 @@ export interface ReplicaPushResult {
   operationId: string;
   status: "accepted" | "conflict";
   revision: number;
+  unchanged?: boolean;
 }
 
 export interface ReplicaPushResponse {

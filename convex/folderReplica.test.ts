@@ -120,7 +120,7 @@ describe("Folder replica", () => {
         mutations: [replicaMutation],
       }),
     ).resolves.toEqual({
-      results: [{ operationId: "folder-create", status: "accepted", revision: 1 }],
+      results: [{ status: "accepted", revision: 1 }],
     });
     await expect(
       t.mutation(api.folderReplica.push, {
@@ -128,7 +128,7 @@ describe("Folder replica", () => {
         mutations: [replicaMutation],
       }),
     ).resolves.toEqual({
-      results: [{ operationId: "folder-create", status: "accepted", revision: 1 }],
+      results: [{ status: "accepted", revision: 1 }],
     });
 
     await expect(
@@ -211,8 +211,8 @@ describe("Folder replica", () => {
     });
     expect(second).toMatchObject({ cursor: 4, done: true });
     expect(second.changes.map((change) => change.revision)).toEqual([3, 4]);
-    expect([...first.changes, ...second.changes].map((change) => change.entity.key)).toEqual(
-      changes.map((change) => change.entity.key),
+    expect([...first.changes, ...second.changes].map((change) => change.entity.kind)).toEqual(
+      changes.map((change) => change.entity.kind),
     );
     await expect(
       t.query(api.folderReplica.pull, {
@@ -330,7 +330,7 @@ describe("Folder replica", () => {
         mutations: [membership("membership-a", 12)],
       }),
     ).resolves.toEqual({
-      results: [{ operationId: "membership-a", status: "accepted", revision: 3 }],
+      results: [{ status: "accepted", revision: 3 }],
     });
     await expect(
       t.mutation(api.folderReplica.push, {
@@ -338,7 +338,7 @@ describe("Folder replica", () => {
         mutations: [membership("membership-b", 20)],
       }),
     ).resolves.toEqual({
-      results: [{ operationId: "membership-b", status: "accepted", revision: 3 }],
+      results: [{ status: "accepted", revision: 3, unchanged: true }],
     });
     const page = await t.query(api.folderReplica.pull, {
       deviceKey: DEVICE_KEY,
@@ -413,7 +413,7 @@ describe("Folder replica", () => {
         ],
       }),
     ).resolves.toEqual({
-      results: [{ operationId: "stale-recreate", status: "conflict", revision: 2 }],
+      results: [{ status: "conflict", revision: 2 }],
     });
 
     await expect(
@@ -426,11 +426,11 @@ describe("Folder replica", () => {
       cursor: 2,
       done: true,
       changes: [
-        { operationId: "create", revision: 1 },
         {
           operationId: "delete",
+          baseRevision: 1,
           revision: 2,
-          entity: { kind: "folder", value: null },
+          entity: { kind: "folder", folderId, value: null },
         },
       ],
     });
@@ -605,8 +605,8 @@ describe("Folder replica", () => {
       }),
     ).resolves.toEqual({
       results: [
-        { operationId: "post-enrich", status: "accepted", revision: 3 },
-        { operationId: "evidence-newer", status: "accepted", revision: 4 },
+        { status: "accepted", revision: 3 },
+        { status: "accepted", revision: 4 },
       ],
     });
 
@@ -634,8 +634,8 @@ describe("Folder replica", () => {
       }),
     ).resolves.toEqual({
       results: [
-        { operationId: "post-stale-note", status: "conflict", revision: 3 },
-        { operationId: "evidence-older", status: "accepted", revision: 4 },
+        { status: "conflict", revision: 3 },
+        { status: "accepted", revision: 4, unchanged: true },
       ],
     });
 
@@ -833,8 +833,8 @@ describe("Folder replica", () => {
       }),
     ).resolves.toEqual({
       results: [
-        { operationId: "reorder-a", status: "conflict", revision: 1 },
-        { operationId: "reorder-b-stale", status: "conflict", revision: 2 },
+        { status: "conflict", revision: 1 },
+        { status: "conflict", revision: 2 },
       ],
     });
 
@@ -897,8 +897,8 @@ describe("Folder replica", () => {
       }),
     ).resolves.toEqual({
       results: [
-        { operationId: "stale-existing", status: "conflict", revision: 1 },
-        { operationId: "new-in-reorder", status: "conflict", revision: 0 },
+        { status: "conflict", revision: 1 },
+        { status: "conflict", revision: 0 },
       ],
     });
     await expect(
@@ -965,5 +965,1044 @@ describe("Folder replica", () => {
         receipts: await ctx.db.query("folderReplicaReceipts").collect(),
       })),
     ).resolves.toEqual({ entities: [], changes: [], receipts: [] });
+  });
+
+  test("round-trips compact wire payloads across all entity kinds, tombstones, and retries", async () => {
+    const t = convexTest(schema, modules);
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "compact-folder",
+            entity: {
+              kind: "folder",
+              folderId: "f1",
+              value: { name: "Inbox", sortIndex: 0, createdAt: 10 },
+            },
+          },
+          {
+            operationId: "compact-post",
+            entity: {
+              kind: "saved-post",
+              statusId: "s1",
+              value: { capturedAt: 11 },
+            },
+          },
+          {
+            operationId: "compact-membership",
+            entity: {
+              kind: "folder-membership",
+              folderId: "f1",
+              statusId: "s1",
+              value: { addedAt: 12 },
+            },
+          },
+          {
+            operationId: "compact-evidence",
+            entity: {
+              kind: "bookmark-evidence",
+              statusId: "s1",
+              xAccountId: "a1",
+              value: { outcome: "skipped", observedAt: 13 },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [
+        { status: "accepted", revision: 1 },
+        { status: "accepted", revision: 2 },
+        { status: "accepted", revision: 3 },
+        { status: "accepted", revision: 4 },
+      ],
+    });
+
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 1, limit: 1 }),
+    ).resolves.toMatchObject({
+      changes: [
+        { operationId: "compact-post", revision: 2, entity: { value: { capturedAt: 11 } } },
+      ],
+    });
+
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "dup-membership",
+            entity: {
+              kind: "folder-membership",
+              folderId: "f1",
+              statusId: "s1",
+              value: { addedAt: 99 },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [{ status: "accepted", revision: 3, unchanged: true }],
+    });
+
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "dup-membership",
+            entity: {
+              kind: "folder-membership",
+              folderId: "f1",
+              statusId: "s1",
+              value: { addedAt: 99 },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [{ status: "accepted", revision: 3, unchanged: true }],
+    });
+
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "rich-post",
+          baseRevision: 2,
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: {
+              permalink: "https://x.com/u/status/s1",
+              author: { screenName: "u" },
+              text: "hello",
+              media: [{ kind: "video" }],
+              postedAt: "2026-08-01",
+              capturedAt: 11,
+              note: "n1",
+              tags: ["t1"],
+            },
+          },
+        },
+        {
+          operationId: "del-membership",
+          baseRevision: 3,
+          entity: { kind: "folder-membership", folderId: "f1", statusId: "s1", value: null },
+        },
+        {
+          operationId: "del-evidence",
+          baseRevision: 4,
+          entity: {
+            kind: "bookmark-evidence",
+            statusId: "s1",
+            xAccountId: "a1",
+            value: null,
+          },
+        },
+      ],
+    });
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "del-post",
+          baseRevision: 5,
+          entity: { kind: "saved-post", statusId: "s1", value: null },
+        },
+      ],
+    });
+
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "stale-del-post",
+            baseRevision: 0,
+            entity: { kind: "saved-post", statusId: "s1", value: null },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [{ status: "accepted", revision: 8, unchanged: true }],
+    });
+
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "del-folder-soft",
+            baseRevision: 1,
+            entity: {
+              kind: "folder",
+              folderId: "f1",
+              value: { name: "Inbox", sortIndex: 0, createdAt: 10, updatedAt: 15, deletedAt: 15 },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [{ status: "accepted", revision: 9 }],
+    });
+
+    await expect(
+      t.mutation(api.folderReplica.push, {
+        deviceKey: DEVICE_KEY,
+        mutations: [
+          {
+            operationId: "resurrect-soft-deleted",
+            baseRevision: 9,
+            entity: {
+              kind: "folder",
+              folderId: "f1",
+              value: { name: "Inbox", sortIndex: 0, createdAt: 10, updatedAt: 20 },
+            },
+          },
+        ],
+      }),
+    ).resolves.toEqual({
+      results: [{ status: "conflict", revision: 9 }],
+    });
+
+    const pulled = await t.query(api.folderReplica.pull, {
+      deviceKey: DEVICE_KEY,
+      cursor: 0,
+      limit: 20,
+    });
+    expect(pulled).toEqual({
+      cursor: 9,
+      done: true,
+      changes: [
+        {
+          operationId: "del-membership",
+          baseRevision: 3,
+          revision: 6,
+          entity: { kind: "folder-membership", folderId: "f1", statusId: "s1", value: null },
+        },
+        {
+          operationId: "del-evidence",
+          baseRevision: 4,
+          revision: 7,
+          entity: { kind: "bookmark-evidence", statusId: "s1", xAccountId: "a1", value: null },
+        },
+        {
+          operationId: "del-post",
+          baseRevision: 5,
+          revision: 8,
+          entity: { kind: "saved-post", statusId: "s1", value: null },
+        },
+        {
+          operationId: "del-folder-soft",
+          baseRevision: 1,
+          revision: 9,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "Inbox", sortIndex: 0, createdAt: 10, updatedAt: 15, deletedAt: 15 },
+          },
+        },
+      ],
+    });
+  });
+
+  test("compacts superseded non-atomic revisions on pull while keeping atomic groups intact", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "f1-c",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "F1", sortIndex: 0, createdAt: 1 },
+          },
+        },
+        {
+          operationId: "f2-c",
+          entity: {
+            kind: "folder",
+            folderId: "f2",
+            value: { name: "F2", sortIndex: 1, createdAt: 1 },
+          },
+        },
+        {
+          operationId: "f3-c",
+          entity: {
+            kind: "folder",
+            folderId: "f3",
+            value: { name: "F3", sortIndex: 2, createdAt: 1 },
+          },
+        },
+      ],
+    });
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "p1-c",
+          entity: {
+            kind: "saved-post",
+            statusId: "p1",
+            value: {
+              capturedAt: 2,
+              permalink: "https://x.com/a/status/1",
+              author: { screenName: "a", userId: "1" },
+              text: "t",
+              media: [{ kind: "photo", url: "https://x.com/1.jpg" }],
+              postedAt: "2026-08-01",
+              note: "n",
+              tags: ["x"],
+            },
+          },
+        },
+        {
+          operationId: "g-1",
+          baseRevision: 1,
+          atomicGroupId: "grp",
+          atomicGroupSize: 3,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "F1", sortIndex: 2, createdAt: 1, updatedAt: 3 },
+          },
+        },
+        {
+          operationId: "g-2",
+          baseRevision: 2,
+          atomicGroupId: "grp",
+          atomicGroupSize: 3,
+          entity: {
+            kind: "folder",
+            folderId: "f2",
+            value: { name: "F2", sortIndex: 0, createdAt: 1, updatedAt: 3 },
+          },
+        },
+        {
+          operationId: "g-3",
+          baseRevision: 3,
+          atomicGroupId: "grp",
+          atomicGroupSize: 3,
+          entity: {
+            kind: "folder",
+            folderId: "f3",
+            value: { name: "F3", sortIndex: 1, createdAt: 1, updatedAt: 3 },
+          },
+        },
+      ],
+    });
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "f1-rename",
+          baseRevision: 5,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "F1-v2", sortIndex: 2, createdAt: 1, updatedAt: 4 },
+          },
+        },
+      ],
+    });
+
+    const page1 = await t.query(api.folderReplica.pull, {
+      deviceKey: DEVICE_KEY,
+      cursor: 0,
+      limit: 3,
+    });
+    expect(page1).toEqual({ changes: [], cursor: 3, done: false });
+
+    const page2 = await t.query(api.folderReplica.pull, {
+      deviceKey: DEVICE_KEY,
+      cursor: 3,
+      limit: 2,
+    });
+    expect(page2.cursor).toBe(7);
+    expect(page2.done).toBe(false);
+    expect(page2.changes.map((c) => c.operationId)).toEqual(["p1-c", "g-1", "g-2", "g-3"]);
+
+    const page3 = await t.query(api.folderReplica.pull, {
+      deviceKey: DEVICE_KEY,
+      cursor: 7,
+      limit: 2,
+    });
+    expect(page3.cursor).toBe(8);
+    expect(page3.done).toBe(true);
+    expect(page3.changes.map((c) => c.operationId)).toEqual(["f1-rename"]);
+  });
+
+  test("validates every push rejection, merge branch, and atomic receipt case", async () => {
+    const t = convexTest(schema, modules);
+    const push = (mutations: unknown[]) =>
+      t.mutation(api.folderReplica.push, { deviceKey: DEVICE_KEY, mutations: mutations as never });
+
+    await expect(
+      push([{ operationId: "", entity: { kind: "folder", folderId: "f1", value: null } }]),
+    ).rejects.toThrow("operationId is empty");
+    await expect(
+      push([
+        {
+          operationId: "a".repeat(129),
+          entity: { kind: "folder", folderId: "f1", value: null },
+        },
+      ]),
+    ).rejects.toThrow("operationId exceeds 128-byte limit");
+    await expect(
+      push([
+        {
+          operationId: "neg-rev",
+          baseRevision: -1,
+          entity: { kind: "folder", folderId: "f1", value: null },
+        },
+      ]),
+    ).rejects.toThrow("baseRevision must be a non-negative safe integer");
+    await expect(
+      push([
+        {
+          operationId: "huge",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: { capturedAt: 1, text: "x".repeat(70_000) },
+          },
+        },
+      ]),
+    ).rejects.toThrow("mutation exceeds 64000-byte limit");
+    await expect(
+      push([
+        { operationId: "dup", entity: { kind: "folder", folderId: "f1", value: null } },
+        { operationId: "dup", entity: { kind: "folder", folderId: "f2", value: null } },
+      ]),
+    ).rejects.toThrow("duplicate operationId in batch");
+    await expect(
+      push([
+        { operationId: "o1", entity: { kind: "folder", folderId: "f1", value: null } },
+        { operationId: "o2", entity: { kind: "folder", folderId: "f1", value: null } },
+      ]),
+    ).rejects.toThrow("multiple mutations target the same entity");
+
+    await expect(
+      push([
+        {
+          operationId: "bad-f-key",
+          entity: { kind: "folder", key: "wrong", folderId: "f1", value: null },
+        },
+      ]),
+    ).rejects.toThrow("folder key does not match folderId");
+    await expect(
+      push([
+        {
+          operationId: "bad-f-id",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { folderId: "f2", name: "n", sortIndex: 0, createdAt: 1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("folder value.folderId does not match entity folderId");
+    await expect(
+      push([
+        {
+          operationId: "bad-f-upd",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "n", sortIndex: 0, createdAt: 10, updatedAt: 5 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("folder.updatedAt precedes createdAt");
+    await expect(
+      push([
+        {
+          operationId: "bad-f-del",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "n", sortIndex: 0, createdAt: 10, deletedAt: 5 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("folder.deletedAt precedes createdAt");
+    await expect(
+      push([
+        {
+          operationId: "bad-f-time",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "n", sortIndex: 0, createdAt: -1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("folder.createdAt must be a non-negative safe integer");
+
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-key",
+          entity: { kind: "saved-post", key: "wrong", statusId: "s1", value: null },
+        },
+      ]),
+    ).rejects.toThrow("saved-post key does not match statusId");
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-id",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: { statusId: "s2", capturedAt: 1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("saved-post value.statusId does not match entity statusId");
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-media-count",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: {
+              capturedAt: 1,
+              media: Array.from({ length: 9 }, () => ({ kind: "photo" })),
+            },
+          },
+        },
+      ]),
+    ).rejects.toThrow("at most 8 media items");
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-media-url",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: { capturedAt: 1, media: [{ kind: "photo", url: "" }] },
+          },
+        },
+      ]),
+    ).rejects.toThrow("saved-post.media.url is empty");
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-tags-count",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: { capturedAt: 1, tags: Array.from({ length: 33 }, (_, i) => `t${i}`) },
+          },
+        },
+      ]),
+    ).rejects.toThrow("at most 32 tags");
+    await expect(
+      push([
+        {
+          operationId: "bad-sp-tag-empty",
+          entity: {
+            kind: "saved-post",
+            statusId: "s1",
+            value: { capturedAt: 1, tags: [""] },
+          },
+        },
+      ]),
+    ).rejects.toThrow("saved-post.tags is empty");
+
+    await expect(
+      push([
+        {
+          operationId: "bad-fm-key",
+          entity: {
+            kind: "folder-membership",
+            key: "wrong",
+            folderId: "f1",
+            statusId: "s1",
+            value: null,
+          },
+        },
+      ]),
+    ).rejects.toThrow("folder-membership key does not match foreign keys");
+    await expect(
+      push([
+        {
+          operationId: "bad-be-key",
+          entity: {
+            kind: "bookmark-evidence",
+            key: "wrong",
+            statusId: "s1",
+            xAccountId: "a1",
+            value: null,
+          },
+        },
+      ]),
+    ).rejects.toThrow("bookmark-evidence key does not match foreign keys");
+    await expect(
+      push([
+        {
+          operationId: "bad-be-id",
+          entity: {
+            kind: "bookmark-evidence",
+            statusId: "s1",
+            xAccountId: "a1",
+            value: {
+              statusId: "s1",
+              xAccountId: "a2",
+              outcome: "confirmed",
+              observedAt: 1,
+            },
+          },
+        },
+      ]),
+    ).rejects.toThrow("bookmark-evidence value does not match foreign keys");
+
+    await expect(
+      push([
+        {
+          operationId: "ag-missing-size",
+          atomicGroupId: "g1",
+          entity: { kind: "folder", folderId: "f1", value: null },
+        },
+      ]),
+    ).rejects.toThrow("atomic group id and size must be provided together");
+    await expect(
+      push([
+        {
+          operationId: "ag-small",
+          atomicGroupId: "g1",
+          atomicGroupSize: 1,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "F", sortIndex: 0, createdAt: 1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("atomic groups must contain 2 to");
+    await expect(
+      push([
+        {
+          operationId: "ag-non-folder",
+          atomicGroupId: "g1",
+          atomicGroupSize: 2,
+          entity: { kind: "saved-post", statusId: "s1", value: { capturedAt: 1 } },
+        },
+      ]),
+    ).rejects.toThrow("atomic groups contain only live Folder upserts");
+    await expect(
+      push([
+        {
+          operationId: "ag-inc-1",
+          atomicGroupId: "g1",
+          atomicGroupSize: 2,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "A", sortIndex: 0, createdAt: 1 },
+          },
+        },
+        {
+          operationId: "ag-inc-2",
+          atomicGroupId: "g1",
+          atomicGroupSize: 3,
+          entity: {
+            kind: "folder",
+            folderId: "f2",
+            value: { name: "B", sortIndex: 1, createdAt: 1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("atomic group size is inconsistent");
+    await expect(
+      push([
+        {
+          operationId: "ag-incomplete",
+          atomicGroupId: "g1",
+          atomicGroupSize: 2,
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "A", sortIndex: 0, createdAt: 1 },
+          },
+        },
+      ]),
+    ).rejects.toThrow("atomic group is incomplete");
+
+    await expect(
+      push([
+        {
+          operationId: "ahead-missing",
+          baseRevision: 1,
+          entity: { kind: "folder", folderId: "f9", value: null },
+        },
+      ]),
+    ).rejects.toThrow("baseRevision is ahead of the entity revision");
+
+    await push([
+      {
+        operationId: "m-post-init",
+        entity: {
+          kind: "saved-post",
+          statusId: "m1",
+          value: {
+            capturedAt: 10,
+            media: [{ kind: "photo", url: "https://x.com/1.jpg" }],
+          },
+        },
+      },
+    ]);
+    await expect(
+      push([
+        {
+          operationId: "m-post-enrich",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: {
+              capturedAt: 5,
+              permalink: "https://x.com/p/1",
+              author: { screenName: "s", userId: "u1" },
+              text: "txt",
+              postedAt: "2026-08-01",
+              media: [
+                { kind: "photo", url: "https://x.com/1.jpg" },
+                { kind: "photo", url: "https://x.com/2.jpg" },
+              ],
+            },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "accepted", revision: 2 }] });
+
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-tags",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, tags: ["a"] },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-permalink",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, permalink: "https://x.com/other" },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-text",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, text: "diff" },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-postedAt",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, postedAt: "other" },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-author-sn",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, author: { screenName: "other" } },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-author-uid",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: { capturedAt: 5, author: { screenName: "s", userId: "u2" } },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-conflict-media",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m1",
+            value: {
+              capturedAt: 5,
+              media: Array.from({ length: 7 }, (_, i) => ({
+                kind: "photo",
+                url: `https://x.com/n${i}.jpg`,
+              })),
+            },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 2 }] });
+
+    await push([
+      {
+        operationId: "m-post-tags-init",
+        entity: {
+          kind: "saved-post",
+          statusId: "m2",
+          value: { capturedAt: 1, tags: ["a"] },
+        },
+      },
+    ]);
+    await expect(
+      push([
+        {
+          operationId: "m-post-tags-diff",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m2",
+            value: { capturedAt: 1, tags: ["b"] },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 3 }] });
+    await expect(
+      push([
+        {
+          operationId: "m-post-tags-diff",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m2",
+            value: { capturedAt: 1, tags: ["b"] },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "conflict", revision: 3 }] });
+
+    await push([
+      {
+        operationId: "m3-init",
+        entity: { kind: "saved-post", statusId: "m3", value: { capturedAt: 10 } },
+      },
+    ]);
+    await expect(
+      push([
+        {
+          operationId: "m3-enrich",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m3",
+            value: {
+              capturedAt: 5,
+              author: { screenName: "s" },
+              media: [{ kind: "photo" }],
+            },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "accepted", revision: 5 }] });
+
+    const agPair = [
+      {
+        operationId: "ag-ok-1",
+        atomicGroupId: "ag-ok",
+        atomicGroupSize: 2,
+        entity: {
+          kind: "folder",
+          folderId: "af1",
+          value: { name: "AF1", sortIndex: 0, createdAt: 1 },
+        },
+      },
+      {
+        operationId: "ag-ok-2",
+        atomicGroupId: "ag-ok",
+        atomicGroupSize: 2,
+        entity: {
+          kind: "folder",
+          folderId: "af2",
+          value: { name: "AF2", sortIndex: 1, createdAt: 1 },
+        },
+      },
+    ];
+    await push(agPair);
+    await expect(push(agPair)).resolves.toEqual({
+      results: [
+        { status: "accepted", revision: 6 },
+        { status: "accepted", revision: 7 },
+      ],
+    });
+    await expect(
+      push([
+        agPair[0],
+        {
+          operationId: "ag-partial-new",
+          baseRevision: 7,
+          atomicGroupId: "ag-ok",
+          atomicGroupSize: 2,
+          entity: {
+            kind: "folder",
+            folderId: "af2",
+            value: { name: "AF2", sortIndex: 2, createdAt: 1, updatedAt: 2 },
+          },
+        },
+      ]),
+    ).resolves.toEqual({
+      results: [
+        { status: "accepted", revision: 6 },
+        { status: "conflict", revision: 7 },
+      ],
+    });
+
+    await push([
+      {
+        operationId: "m4-init",
+        entity: { kind: "saved-post", statusId: "m4", value: { capturedAt: 10 } },
+      },
+    ]);
+    await expect(
+      push([
+        {
+          operationId: "m4-enrich",
+          baseRevision: 0,
+          entity: {
+            kind: "saved-post",
+            statusId: "m4",
+            value: { capturedAt: 5, media: [{ kind: "photo" }] },
+          },
+        },
+      ]),
+    ).resolves.toEqual({ results: [{ status: "accepted", revision: 9 }] });
+  });
+
+  test("validates pull bounds and handles corrupt stream and missing entity fallback", async () => {
+    const t = convexTest(schema, modules);
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 0 }),
+    ).rejects.toThrow("limit must be between 1 and");
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 1, limit: 10 }),
+    ).rejects.toThrow("cursor is ahead of the change stream");
+
+    await t.mutation(api.folderReplica.push, {
+      deviceKey: DEVICE_KEY,
+      mutations: [
+        {
+          operationId: "e1",
+          entity: {
+            kind: "folder",
+            folderId: "f1",
+            value: { name: "A", sortIndex: 0, createdAt: 1 },
+          },
+        },
+      ],
+    });
+    await t.run(async (ctx) => {
+      const entity = await ctx.db.query("folderReplicaEntities").unique();
+      await ctx.db.delete(entity!._id);
+    });
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 10 }),
+    ).resolves.toMatchObject({
+      cursor: 1,
+      done: true,
+      changes: [{ operationId: "e1", revision: 1 }],
+    });
+
+    await t.run(async (ctx) => {
+      const change = await ctx.db.query("folderReplicaChanges").unique();
+      await ctx.db.delete(change!._id);
+      const cursor = await ctx.db.query("folderReplicaCursors").unique();
+      await ctx.db.patch(cursor!._id, { revision: 4 });
+      await ctx.db.insert("folderReplicaChanges", {
+        revision: 1,
+        operationId: "c1",
+        baseRevision: 0,
+        atomicGroupId: "bad-size",
+        atomicGroupSize: 1,
+        entity: folderEntity("bf1"),
+      });
+      await ctx.db.insert("folderReplicaChanges", {
+        revision: 2,
+        operationId: "c2",
+        baseRevision: 0,
+        atomicGroupId: "bad-size",
+        atomicGroupSize: 1,
+        entity: folderEntity("bf2"),
+      });
+    });
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 1 }),
+    ).rejects.toThrow("invalid atomic group");
+
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("folderReplicaChanges").collect();
+      await ctx.db.patch(rows[0]!._id, { atomicGroupSize: 2 });
+      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 3 });
+    });
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 1 }),
+    ).rejects.toThrow("atomic group size is inconsistent");
+
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("folderReplicaChanges").collect();
+      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 2 });
+      await ctx.db.insert("folderReplicaChanges", {
+        revision: 3,
+        operationId: "c3",
+        baseRevision: 0,
+        atomicGroupId: "bad-size",
+        atomicGroupSize: 2,
+        entity: folderEntity("bf3"),
+      });
+    });
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 2 }),
+    ).rejects.toThrow("exceeds its declared size");
+
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("folderReplicaChanges").collect();
+      await ctx.db.patch(rows[0]!._id, { atomicGroupSize: 4 });
+      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 4 });
+      await ctx.db.patch(rows[2]!._id, { atomicGroupSize: 4 });
+    });
+    await expect(
+      t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 2 }),
+    ).rejects.toThrow("incomplete or noncontiguous");
   });
 });
