@@ -331,6 +331,15 @@ async function setSnapshot(
   }
 }
 
+function resolveMemberIdentity(result: {
+  memberUserId?: string;
+  memberIdentity?: string;
+}): string | undefined {
+  if (result.memberIdentity === "") return undefined;
+  if (result.memberIdentity !== undefined) return result.memberIdentity;
+  return result.memberUserId !== undefined ? `user:${result.memberUserId}` : undefined;
+}
+
 export const recordAssign = mutation({
   args: {
     deviceKey: v.string(),
@@ -357,18 +366,22 @@ export const recordAssign = mutation({
     }
     assertPersistedOwner(args.owner);
     assertPersistedList(args.list);
-    for (const result of args.results) {
+    const entries = args.results.map((result) => ({
+      result,
+      memberIdentity: resolveMemberIdentity(result),
+    }));
+    for (const { result, memberIdentity } of entries) {
       assertPersistedString("result.memberScreenName", result.memberScreenName);
       assertPersistedString("result.memberUserId", result.memberUserId);
-      assertPersistedString("result.memberIdentity", result.memberIdentity);
+      assertPersistedString("result.memberIdentity", memberIdentity);
       assertPersistedString("result.outcome", result.outcome);
     }
     const now = Date.now();
 
     const ownerState = await upsertOwner(ctx, args.owner, now, args.ownerObservedAt ?? 0);
-    const provenResults = args.results.filter((result) => membershipFact(result) !== null);
-    const currentProofs = provenResults.filter(
-      (result) =>
+    const provenEntries = entries.filter(({ result }) => membershipFact(result) !== null);
+    const currentProofs = provenEntries.filter(
+      ({ result }) =>
         ownerState.catalogObservedAt === undefined ||
         (result.observedAt ?? 0) >= ownerState.catalogObservedAt,
     );
@@ -377,12 +390,12 @@ export const recordAssign = mutation({
       await proveListCurrent(ctx, args.list, ownerState, args.owner.userId);
       const catalogFactObservedAt = Math.max(
         ownerState.catalogFactObservedAt ?? 0,
-        ...currentProofs.map((result) => result.observedAt ?? 0),
+        ...currentProofs.map(({ result }) => result.observedAt ?? 0),
       );
       if (catalogFactObservedAt !== ownerState.catalogFactObservedAt) {
         await ctx.db.patch(ownerState.id, { catalogFactObservedAt });
       }
-    } else if (provenResults.some((result) => result.memberIdentity)) {
+    } else if (provenEntries.some(({ memberIdentity }) => memberIdentity !== undefined)) {
       // A delayed action cannot revive a List that a newer full catalog removed.
       // It may still update membership for a List that remains current.
       const currentList = await ctx.db
@@ -392,7 +405,7 @@ export const recordAssign = mutation({
       listAllowsSnapshots = isCurrentListForOwner(currentList, ownerState, args.owner.userId);
     }
 
-    for (const result of args.results) {
+    for (const { result, memberIdentity } of entries) {
       const observedAt = result.observedAt ?? 0;
       // Audit log: always one event per result, every outcome.
       await ctx.db.insert("events", {
@@ -400,7 +413,7 @@ export const recordAssign = mutation({
         ownerUserId: args.owner.userId,
         memberScreenName: result.memberScreenName,
         memberUserId: result.memberUserId,
-        ...(result.memberIdentity !== undefined ? { memberIdentity: result.memberIdentity } : {}),
+        ...(memberIdentity !== undefined ? { memberIdentity } : {}),
         action: result.action,
         outcome: result.outcome,
         ...(result.evidence !== undefined ? { evidence: result.evidence } : {}),
@@ -409,7 +422,7 @@ export const recordAssign = mutation({
       });
 
       // Missing identity is audit-only. A handle can never key cached state.
-      if (result.memberIdentity === undefined || result.memberIdentity === "") continue;
+      if (memberIdentity === undefined) continue;
 
       // Snapshot mutates only from a direction-aware fact for a current List.
       if (!listAllowsSnapshots) continue;
@@ -419,7 +432,7 @@ export const recordAssign = mutation({
           listId: args.list.listId,
           memberScreenName: result.memberScreenName,
           memberUserId: result.memberUserId,
-          memberIdentity: result.memberIdentity,
+          memberIdentity,
           present: fact.present,
           source: "extension",
           observedAt,
@@ -572,10 +585,9 @@ export const listsContaining = query({
   },
   returns: v.array(
     v.object({
-      listId: v.string(),
-      ownerUserId: v.string(),
       present: v.boolean(),
       lastSeenAt: v.number(),
+      listIds: v.array(v.string()),
     }),
   ),
   handler: async (ctx, args) => {
@@ -596,23 +608,19 @@ export const listsContaining = query({
       ),
     );
 
-    const out: Array<{
-      listId: string;
-      ownerUserId: string;
-      present: boolean;
-      lastSeenAt: number;
-    }> = [];
-    rows.forEach((row, i) => {
-      const list = currentLists[i];
-      if (!row || !list) return;
-      out.push({
-        listId: row.listId,
-        ownerUserId: list.ownerUserId,
-        present: row.present,
-        lastSeenAt: row.observedAt ?? row.lastSeenAt,
-      });
-    });
-    return out;
+    const groups = new Map<string, { present: boolean; lastSeenAt: number; listIds: string[] }>();
+    for (const row of rows) {
+      if (!row) continue;
+      const lastSeenAt = row.observedAt ?? row.lastSeenAt;
+      const key = `${row.present ? 1 : 0}:${lastSeenAt}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { present: row.present, lastSeenAt, listIds: [] };
+        groups.set(key, group);
+      }
+      group.listIds.push(row.listId);
+    }
+    return [...groups.values()];
   },
 });
 
@@ -629,7 +637,6 @@ export const catalog = query({
           name: v.string(),
           isPrivate: v.optional(v.boolean()),
           memberCount: v.optional(v.number()),
-          lastReconciledAt: v.optional(v.number()),
         }),
       ),
       lastReconciledAt: v.optional(v.number()),
@@ -638,16 +645,28 @@ export const catalog = query({
   handler: async (ctx, args) => {
     assertDeviceKey(args.deviceKey);
 
-    return (await activeCatalog(ctx)).map(({ owner, lists }) => ({
-      owner: { userId: owner.userId, screenName: owner.screenName },
-      lists: lists.map((l) => ({
-        listId: l.listId,
-        name: l.name,
-        isPrivate: l.isPrivate,
-        memberCount: l.memberCount,
-        lastReconciledAt: l.lastReconciledAt,
-      })),
-      lastReconciledAt: owner.catalogObservedAt,
-    }));
+    return (await activeCatalog(ctx)).map(({ owner, lists }) => {
+      let lastReconciledAt = owner.catalogObservedAt;
+      if (lastReconciledAt === undefined) {
+        for (const l of lists) {
+          if (l.lastReconciledAt !== undefined) {
+            lastReconciledAt =
+              lastReconciledAt === undefined
+                ? l.lastReconciledAt
+                : Math.max(lastReconciledAt, l.lastReconciledAt);
+          }
+        }
+      }
+      return {
+        owner: { userId: owner.userId, screenName: owner.screenName },
+        lists: lists.map((l) => ({
+          listId: l.listId,
+          name: l.name,
+          isPrivate: l.isPrivate,
+          memberCount: l.memberCount,
+        })),
+        lastReconciledAt,
+      };
+    });
   },
 });
