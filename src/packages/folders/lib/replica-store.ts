@@ -11,7 +11,7 @@ import type { BookmarkEvidence, Folder, FolderMembership, SavedPost } from "../t
 import { Stores } from "./schema";
 
 const PUSH_BATCH_SIZE = 256;
-const PULL_PAGE_SIZE = 100;
+const PULL_PAGE_SIZE = 128;
 const MAX_ERROR_LENGTH = 512;
 
 class ReplicaSyncCancelled extends Error {}
@@ -67,6 +67,13 @@ const now = (): number => {
   const value = Date.now();
   return Number.isSafeInteger(value) && value >= 0 ? value : 0;
 };
+
+function mintOperationId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).slice(0, 22).replaceAll("+", "-").replaceAll("/", "_");
+}
 
 function key(parts: readonly string[]): string {
   return JSON.stringify(parts);
@@ -258,7 +265,7 @@ export class LocalCollectionReplica {
       statesStore.put(row);
       outboxStore.put({
         ...row,
-        operationId: crypto.randomUUID(),
+        operationId: mintOperationId(),
         state: "pending",
       } satisfies OutboxRow);
     }
@@ -278,7 +285,7 @@ export class LocalCollectionReplica {
       statesStore.put(row);
       outboxStore.put({
         ...row,
-        operationId: crypto.randomUUID(),
+        operationId: mintOperationId(),
         state: "pending",
       } satisfies OutboxRow);
     }
@@ -317,7 +324,7 @@ export class LocalCollectionReplica {
           (row) => row.atomicGroupId === sharedId && row.atomicGroupSize === group.length,
         );
       if (alreadyGrouped) continue;
-      const atomicGroupId = crypto.randomUUID();
+      const atomicGroupId = mintOperationId();
       for (const row of group) {
         outbox.put({
           ...row,
@@ -368,7 +375,6 @@ export class LocalCollectionReplica {
         break;
       }
       for (const member of batch) {
-        if (selectedKeys.has(member.key)) continue;
         selectedKeys.add(member.key);
         selected.push(member);
       }
@@ -391,7 +397,8 @@ export class LocalCollectionReplica {
     config: CollectionReplicaConfig,
     mutations: readonly ReplicaMutation[],
     results: readonly ReplicaPushResult[],
-  ): Promise<void> {
+    fastForwardFrom: number | null,
+  ): Promise<number | null> {
     const byId = new Map(results.map((result) => [result.operationId, result]));
     if (
       results.length !== mutations.length ||
@@ -406,14 +413,62 @@ export class LocalCollectionReplica {
     ) {
       throw new Error("Convex returned an invalid replica acknowledgement.");
     }
-    const existing = new Map(
-      (await this.outbox(config.configurationId)).map((row) => [row.key, row]),
-    );
+    const existingRows = await this.outbox(config.configurationId);
+    const existing = new Map(existingRows.map((row) => [row.key, row]));
+    let nextFastForwardCursor =
+      fastForwardFrom !== null && !existingRows.some((row) => row.state === "accepted")
+        ? fastForwardFrom
+        : null;
+    if (nextFastForwardCursor !== null) {
+      for (const mutation of mutations) {
+        const result = byId.get(mutation.operationId)!;
+        if (
+          result.status !== "accepted" ||
+          result.unchanged === true ||
+          result.revision !== nextFastForwardCursor + 1
+        ) {
+          nextFastForwardCursor = null;
+          break;
+        }
+        nextFastForwardCursor = result.revision;
+      }
+    }
+
+    if (nextFastForwardCursor !== null) {
+      const status = await this.statusRow(config);
+      const transaction = this.transaction(
+        [Stores.REPLICA_ENTITY_STATE, Stores.REPLICA_OUTBOX, Stores.REPLICA_STATUS],
+        "readwrite",
+      );
+      const states = transaction.objectStore(Stores.REPLICA_ENTITY_STATE);
+      const outbox = transaction.objectStore(Stores.REPLICA_OUTBOX);
+      for (const mutation of mutations) {
+        const result = byId.get(mutation.operationId)!;
+        const row = existing.get(mutation.entity.key);
+        if (!row || row.operationId !== mutation.operationId) continue;
+        outbox.delete([config.configurationId, mutation.entity.key]);
+        states.put({
+          configurationId: config.configurationId,
+          key: mutation.entity.key,
+          entity: mutation.entity,
+          fingerprint: fingerprint(mutation.entity),
+          revision: result.revision,
+        } satisfies EntityStateRow);
+      }
+      transaction.objectStore(Stores.REPLICA_STATUS).put({
+        ...LOCAL_ONLY,
+        ...status,
+        configurationId: config.configurationId,
+        cursor: nextFastForwardCursor,
+      } satisfies StatusRow);
+      await transactionDone(transaction);
+      return nextFastForwardCursor;
+    }
+
     const transaction = this.transaction([Stores.REPLICA_OUTBOX], "readwrite");
     const store = transaction.objectStore(Stores.REPLICA_OUTBOX);
     for (const mutation of mutations) {
-      const result = byId.get(mutation.operationId);
-      if (!result) continue;
+      const result = byId.get(mutation.operationId)!;
       const row = existing.get(mutation.entity.key);
       if (!row || row.operationId !== mutation.operationId) continue;
       store.put({
@@ -423,6 +478,7 @@ export class LocalCollectionReplica {
       } satisfies OutboxRow);
     }
     await transactionDone(transaction);
+    return null;
   }
 
   private applyEntity(transaction: IDBTransaction, entity: ReplicaEntity): void {
@@ -520,6 +576,7 @@ export class LocalCollectionReplica {
       "readwrite",
     );
     const completed = transactionDone(transaction);
+    completed.catch(() => undefined);
     const cancel = () => {
       try {
         transaction.abort();
@@ -531,7 +588,10 @@ export class LocalCollectionReplica {
     const states = transaction.objectStore(Stores.REPLICA_ENTITY_STATE);
     const outbox = transaction.objectStore(Stores.REPLICA_OUTBOX);
     try {
-      if (signal?.aborted) cancel();
+      if (signal?.aborted) {
+        cancel();
+        throw new ReplicaSyncCancelled();
+      }
       const localChanges = new Set<string>();
       for (const change of changes) {
         const [current, state] = await Promise.all([
@@ -548,10 +608,9 @@ export class LocalCollectionReplica {
       }
       if (signal?.aborted) cancel();
       transaction.objectStore(Stores.REPLICA_STATUS).put({
-        ...(status ?? {
-          configurationId: config.configurationId,
-          ...LOCAL_ONLY,
-        }),
+        ...LOCAL_ONLY,
+        ...status,
+        configurationId: config.configurationId,
         cursor: nextCursor,
       } satisfies StatusRow);
       for (const change of changes) {
@@ -591,10 +650,10 @@ export class LocalCollectionReplica {
     return row;
   }
 
-  private async setStatus(
+  private async writeStatus(
     config: CollectionReplicaConfig,
     status: CollectionReplicaStatus,
-  ): Promise<CollectionReplicaStatus> {
+  ): Promise<StatusRow> {
     const previous = await this.statusRow(config);
     const row: StatusRow = {
       configurationId: config.configurationId,
@@ -604,6 +663,14 @@ export class LocalCollectionReplica {
     const transaction = this.transaction([Stores.REPLICA_STATUS], "readwrite");
     transaction.objectStore(Stores.REPLICA_STATUS).put(row);
     await transactionDone(transaction);
+    return row;
+  }
+
+  private async setStatus(
+    config: CollectionReplicaConfig,
+    status: CollectionReplicaStatus,
+  ): Promise<CollectionReplicaStatus> {
+    await this.writeStatus(config, status);
     return cloneStatus(status);
   }
 
@@ -618,7 +685,7 @@ export class LocalCollectionReplica {
     signal?: AbortSignal,
   ): Promise<CollectionReplicaStatus> {
     if (signal?.aborted) return cloneStatus(LOCAL_ONLY);
-    await this.setStatus(config, {
+    const initialRow = await this.writeStatus(config, {
       state: "syncing",
       updatedAt: now(),
       error: null,
@@ -626,16 +693,24 @@ export class LocalCollectionReplica {
     });
     try {
       await this.prepareOutbox(config);
+      let cursor = initialRow.cursor;
+      let canFastForward = true;
       for (;;) {
         const mutations = await this.pendingMutations(config);
         if (mutations.length === 0) break;
         if (signal?.aborted) throw new ReplicaSyncCancelled();
         const acknowledgement = await remote.push(mutations);
         if (signal?.aborted) throw new ReplicaSyncCancelled();
-        await this.recordPushResults(config, mutations, acknowledgement.results);
+        const nextCursor = await this.recordPushResults(
+          config,
+          mutations,
+          acknowledgement.results,
+          canFastForward ? cursor : null,
+        );
+        if (nextCursor === null) canFastForward = false;
+        else cursor = nextCursor;
       }
 
-      let cursor = (await this.statusRow(config))?.cursor ?? 0;
       for (;;) {
         if (signal?.aborted) throw new ReplicaSyncCancelled();
         const page = await remote.pull({ cursor, limit: PULL_PAGE_SIZE });
@@ -644,16 +719,15 @@ export class LocalCollectionReplica {
           throw new Error("Convex returned an invalid replica cursor.");
         }
         const deliveredCursor = page.changes.at(-1)?.revision;
-        if (
-          (deliveredCursor === undefined && page.cursor !== cursor) ||
-          (deliveredCursor !== undefined && page.cursor !== deliveredCursor)
-        ) {
+        if (deliveredCursor !== undefined && page.cursor < deliveredCursor) {
           throw new Error("Convex returned an inconsistent replica cursor.");
         }
-        if (!page.done && page.cursor === cursor && page.changes.length === 0) {
+        if (!page.done && page.cursor === cursor) {
           throw new Error("Convex returned a stalled replica change stream.");
         }
-        await this.applyRemoteChanges(config, page.changes, cursor, page.cursor, signal);
+        if (page.changes.length > 0 || page.cursor !== cursor) {
+          await this.applyRemoteChanges(config, page.changes, cursor, page.cursor, signal);
+        }
         cursor = page.cursor;
         if (page.done) break;
       }
