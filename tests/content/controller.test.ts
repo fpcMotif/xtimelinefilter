@@ -2776,7 +2776,7 @@ describe("save gestures work in thread pages (filter out of scope)", () => {
   });
 });
 
-describe("state-machine regressions (docs/state-machines.md)", () => {
+describe("state-machine regressions (toast undo and filter conductor isolation)", () => {
   const undoIndex = (toast: { actions?: Array<{ label: string }> } | undefined): number =>
     toast?.actions?.findIndex((action) => action.label === "Undo") ?? -1;
 

@@ -6,13 +6,5 @@
   "trailingComma": "all",
   "sortImports": true,
   "insertFinalNewline": true,
-  "ignorePatterns": [
-    "dist",
-    "reference",
-    "convex/_generated",
-    "docs/reviews",
-    "*_REPORT.html",
-    "*.md",
-    "env.d.ts"
-  ]
+  "ignorePatterns": ["dist", "reference", "convex/_generated", "*.md", "env.d.ts"]
 }

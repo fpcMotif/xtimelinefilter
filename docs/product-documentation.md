@@ -3,7 +3,7 @@
 Status: living user guide. Verify screenshots against the release build.
 Audience: regular users of Lasso
 
-Lasso is a Chrome extension for adding people from an X timeline to X Lists without leaving the feed. It gives visible feedback for each action.
+Lasso is a Chrome extension for saving posts to personal Folders across X, Threads, and Instagram, adding people from an X timeline to X Lists without leaving the feed, and filtering X timelines. It gives visible feedback for each action.
 
 The screenshots use a local timeline simulator. Live authenticated X mutations, DOM behavior, and Owner switching still need verification.
 
@@ -26,15 +26,19 @@ Screenshots are historical records captured from a built app with a local X time
 
 ## What Lasso Does
 
-Lasso adds people to Lists, not posts. When you select a post, Lasso files that post's author into the List you choose.
+Lasso has three main capabilities:
+
+- **Folders (X, Threads, and Instagram)**: save individual posts from `x.com`, `threads.com` / `threads.net`, and `instagram.com` into your own local Folders (with optional Convex sync).
+- **X Lists (X)**: add people to Lists, not posts. When you select a post on X, Lasso files that post's author into the List you choose.
+- **Timeline Filter (X)**: filter X Home, List, Bookmarks, and profile timelines by post type, link destination, reposts, language, and likes.
 
 Lasso keeps your flow on the timeline:
 
-- Select one person from a post.
-- Select many people across several posts.
-- Pick a List with search and keyboard controls.
+- Save posts to a default Folder or pick a Folder from X, Threads, or Instagram.
+- Select one person from a post on X, or select many people across several posts.
+- Pick a List or Folder with search and keyboard controls.
 - See a success, retry, rate-limit, or undo message after the action.
-- Use the timeline's not-interested action from the same context.
+- Use X's timeline filter and not-interested quick action from the same context.
 
 ## First Run
 
@@ -45,7 +49,7 @@ When Lasso is installed, it opens X with the welcome experience.
 The welcome card explains the three main gestures:
 
 - `Alt+L`: add the hovered or focused post author to a List.
-- `s`: enter select mode for adding many people.
+- `s`: select or deselect the focused post's author to collect multiple people (press `c` to toggle select mode on or off).
 - `?`: open the keyboard shortcuts sheet.
 
 Buttons:
@@ -191,7 +195,7 @@ Select mode is for collecting several people before choosing a List.
 
 Entry points:
 
-- Press `s`.
+- Press `c`.
 - Click **Try select mode** on the welcome card.
 
 When select mode is on, Lasso shows the action bar even at zero selected people: **Select mode - click posts or press s - c when done**.
@@ -199,8 +203,8 @@ When select mode is on, Lasso shows the action bar even at zero selected people:
 Operations:
 
 - Click a post body to toggle that post's author.
-- Press `x` to toggle the focused post's author.
-- Press `s` again or click **Done** to leave select mode.
+- Press `s` to toggle the focused post's author (bare `x` remains X's native Block shortcut).
+- Press `c` again or click **Done** to leave select mode.
 
 Post-click behavior:
 
@@ -234,7 +238,7 @@ Mute has no default shortcut.
 
 Lasso only claims the Alt chords listed above, and only on keydown. Bare Alt and Alt+hover without a Lasso key are left alone so other extensions (for example media download on Alt+hover) can use them.
 
-The Folder save gestures (`Alt+Shift+B` and `Alt+B`) work on any x.com page that shows posts, including thread and conversation detail pages. They use the post under the pointer, falling back to the j/k-focused post, and climb to the outermost article (a quote files the host). When nothing is targeted, Lasso nudges instead of staying silent. On status pages where the main tweet is awkward for j/k, hover or the per-post Save control on the avatar overlay still opens the Folder Picker. After changing the extension, rebuild and reload it before verifying — see `docs/research/verify-folder-save-gestures.md`. The timeline filter keys (`f` and `h`) only operate on Home, List, Bookmarks, and profile timelines.
+The Folder save gestures (`Alt+Shift+B` and `Alt+B`) work on any x.com page that shows posts, including thread and conversation detail pages. They use the post under the pointer, falling back to the j/k-focused post, and climb to the outermost article (a quote files the host). When nothing is targeted, Lasso nudges instead of staying silent. On status pages where the main tweet is awkward for j/k, hover or the per-post Save control on the avatar overlay still opens the Folder Picker. On Threads (`threads.com`, `threads.net`) and Instagram (`instagram.com`), Lasso supports saving posts to Folders with `Alt+Shift+B` (default Folder), `Alt+B` (Folder Picker), `j`/`k` post navigation, and `Esc` to dismiss. The timeline filter keys (`f` and `h`) only operate on X Home, List, Bookmarks, and profile timelines.
 
 ## Quick Actions
 
@@ -299,7 +303,7 @@ If no Lists are available yet, Lasso asks you to open x.com once so it can see y
 
 ### Manage Folders
 
-Create, rename, reorder, and delete Folders. Each row shows how many posts it holds. Click **Browse** to see the posts inside a Folder laid out like native X posts: avatar initial, @handle, full text, and embedded photos and video poster stills captured when the post was filed. Each row links to the original on X. When a Folder holds more than one page, **Load more** fetches the next batch. Press **Escape** or **Back to Folders** to return to the list. Empty Folders say so; a failed read offers Retry.
+Create, rename, reorder, and delete Folders. Each row shows how many posts it holds. Click **Browse** to see the posts inside a Folder laid out like native posts: avatar initial, @handle, full text, and embedded photos and video poster stills captured when the post was filed. Each row links to the original post on X, Threads, or Instagram. When a Folder holds more than one page, **Load more** fetches the next batch. Press **Escape** or **Back to Folders** to return to the list. Empty Folders say so; a failed read offers Retry.
 
 ### Keyboard Shortcuts
 
@@ -321,7 +325,7 @@ Mirror sync is optional. Enter both a Convex deployment URL and device key to co
 
 Buttons:
 
-- **Clear Lasso data**: clears cached Lists, List usage, GraphQL operation caches, settings, filter preferences, Mirror status, and onboarding hint state. Work already running may finish, but its old cache write cannot restore cleared data. Later activity may write fresh data. After clicking, settings shows **Cleared**.
+- **Clear Lasso data**: clears browser-local Lasso data — including the local Folders database (Folders, Saved Posts, membership rows, and replica/sync metadata), local Convex configuration (deployment URL and device key), cached Lists, List usage, GraphQL operation caches, settings, filter preferences, Mirror status, and onboarding hint state. It does **not** delete remote data already stored in your Convex deployment. Work already running may finish, but its old cache write cannot restore cleared data. Later activity may write fresh data. After clicking and confirming, settings shows **Cleared**.
 - **Replay intro**: makes the welcome card appear on your next visit to x.com. After clicking, settings shows **On your next visit to x.com**.
 
 ## Install And Uninstall Behavior

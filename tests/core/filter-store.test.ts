@@ -1271,9 +1271,129 @@ describe("createFilterStore", () => {
       const s = createFilterStore({ navLanguages: ["en"] });
       s.setEnabled(true);
       s.setCompactHidden(false);
+      s.clearActive();
       s.restore({ ...s.state.value });
       await tick();
       expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      globalThis.chrome = previous;
+    }
+  });
+
+  it("clearActive resets multiple criteria and onlyMyLanguages in one atomic signal notification and persistence write", async () => {
+    const stored: Record<string, unknown> = {};
+    const set = vi.fn(async (items: Record<string, unknown>) => {
+      Object.assign(stored, items);
+    });
+    const storage: StorageLike = {
+      get: async () => ({ ...stored }),
+      set,
+    };
+    const s = createFilterStore({ storage, navLanguages: ["en"] });
+    await s.load();
+
+    s.setMode("kind:video", "hide");
+    s.setMode("kind:photo", "only");
+    s.setMode("kind:link", "hide");
+    s.setOnlyMyLanguages(true);
+    s.setMyLanguages(["ja", "en"]);
+    s.setLinkRules([{ host: "lemmy.world", dest: "reddit" }]);
+    const presetId = s.savePreset("Reading");
+    s.bindScope("home", presetId);
+    s.setCompactHidden(true);
+    s.setRevealed(true);
+    s.setEnabled(false);
+    await tick();
+
+    set.mockClear();
+    let notifications = 0;
+    const unsubscribe = s.state.subscribe(() => {
+      notifications += 1;
+    });
+    // Preact signals invoke subscribers immediately on registration; discount that initial call.
+    notifications = 0;
+
+    s.clearActive();
+    await tick();
+
+    expect(notifications).toBe(1);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(s.state.value).toEqual({
+      enabled: false,
+      criteria: {},
+      onlyMyLanguages: false,
+      myLanguages: ["ja", "en"],
+      linkRules: [{ host: "lemmy.world", dest: "reddit" }],
+      presets: s.state.value.presets,
+      compactHidden: true,
+      scopeBindings: { home: presetId },
+    });
+    expect(s.state.value.presets).toHaveLength(1);
+
+    // Calling clearActive again when already clear is a no-op (0 notifications, 0 writes).
+    set.mockClear();
+    notifications = 0;
+    const beforeNoop = s.state.value;
+    s.clearActive();
+    await tick();
+    expect(s.state.value).toBe(beforeNoop);
+    expect(notifications).toBe(0);
+    expect(set).not.toHaveBeenCalled();
+
+    // Ending a peek when clearing active filters while enabled.
+    s.setEnabled(true);
+    s.setMode("kind:video", "hide");
+    s.setRevealed(true);
+    expect(s.revealed.value).toBe(true);
+    s.clearActive();
+    expect(s.revealed.value).toBe(false);
+
+    unsubscribe();
+    s.dispose();
+  });
+
+  it("clearActive sends a single clear-active command through the worker transport", async () => {
+    const previous = globalThis.chrome;
+    let authority = defaultFilterState(["en"]);
+    const sendMessage = vi.fn((request: unknown) => {
+      const command = commandOf(request);
+      if (command) authority = applyFilterCommand(authority, command);
+      return Promise.resolve({ ok: true, state: authority, written: true });
+    });
+    installGlobal("chrome", { ...previous, runtime: { sendMessage } });
+
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      s.setMode("kind:video", "hide");
+      s.setMode("kind:photo", "only");
+      s.setMode("kind:link", "hide");
+      s.setOnlyMyLanguages(true);
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(4));
+
+      sendMessage.mockClear();
+      let notifications = 0;
+      const unsubscribe = s.state.subscribe(() => {
+        notifications += 1;
+      });
+      notifications = 0;
+
+      s.clearActive();
+      expect(notifications).toBe(1);
+      expect(s.state.value.criteria).toEqual({});
+      expect(s.state.value.onlyMyLanguages).toBe(false);
+      await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "lasso:filter",
+          operation: "command",
+          command: { type: "clear-active" },
+        }),
+      );
+      expect(authority.criteria).toEqual({});
+      expect(authority.onlyMyLanguages).toBe(false);
+
+      unsubscribe();
+      s.dispose();
     } finally {
       globalThis.chrome = previous;
     }

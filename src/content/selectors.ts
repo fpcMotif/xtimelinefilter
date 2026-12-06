@@ -16,8 +16,8 @@ export const isRebuiltApp = (doc: Document = document): boolean =>
   doc.documentElement.hasAttribute("data-app-version");
 
 /**
- * The single centralized table of x.com DOM hooks (ADR-0004). When X redesigns,
- * this is the one file to fix. Ratings in docs/research/03-tweet-extraction.md.
+ * The single centralized table of x.com DOM hooks. When X redesigns, this is
+ * the one file to fix; brittle or unverified hooks are marked AMBER inline.
  * Entries are comma unions: wrap them in `:is(...)` before compounding.
  */
 export const Selectors = {
@@ -44,12 +44,12 @@ export const AVATAR_CONTAINER_PREFIX = "UserAvatar-Container-";
 
 /**
  * Hooks for the Filter capability's Facet extraction (tweet-read/facets.ts). The one
- * place to fix on an X redesign (ADR-0004). Reuse Selectors.TWEET_TEXT (the lang
+ * place to fix on an X redesign. Reuse Selectors.TWEET_TEXT (the lang
  * attribute lives there), Selectors.SOCIAL_CONTEXT (repost) and Selectors.CELL.
  *
- * AMBER — every entry here is an ASSUMPTION until confirmed on live x.com
- * (verify-filter-dom.md, MISSION.md). QUOTE especially: a quoted post nests a
- * second tweet article, but the exact hook must be verified live.
+ * AMBER — every entry here is an unverified DOM assumption until confirmed on
+ * live x.com via `scripts/verify-facet-selectors.console.js`. QUOTE especially:
+ * a quoted post nests a second tweet article, so its exact hook needs live confirmation.
  */
 export const FacetSelectors = {
   PHOTO: `[data-testid="tweetPhoto"], ${rebuilt('img[src*="pbs.twimg.com/media/"]')}`,
@@ -61,7 +61,7 @@ export const FacetSelectors = {
   // once liked. Present ⇒ already liked. Read host-scoped (facets.ts) so a quoted
   // post's bar can't leak. VERIFIED live 2026-06-27 (Home un-liked → 0/11, the
   // Bookmarks page → 11/11; aria "已喜歡"). NB: this build renders NO bookmark
-  // button inline, so there is no "bookmarked" hook — see verify-filter-dom.md.
+  // button inline, so there is no "bookmarked" DOM hook to read.
   // Rebuilt app: AMBER — the like button exposes aria-pressed (false when logged
   // out); "true" once liked is inferred, not yet seen signed in.
   LIKED: `[data-testid="unlike"], ${rebuilt('[data-engagement-action="like"] button[aria-pressed="true"]')}`,
@@ -74,8 +74,8 @@ export const FacetSelectors = {
  * FacetSelectors.PHOTO / FacetSelectors.VIDEO — these locate a URL, they never
  * classify one.
  *
- * AMBER — every entry here is an ASSUMPTION until confirmed on live x.com
- * (verify-capture-dom.md).
+ * AMBER — every entry here is an unverified DOM assumption until confirmed on
+ * live x.com.
  */
 export const CaptureSelectors = {
   MEDIA_IMG: "img[src]",

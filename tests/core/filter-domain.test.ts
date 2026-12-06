@@ -402,6 +402,7 @@ describe("FilterCommand", () => {
       { type: "apply-preset", id: "p" },
       { type: "rename-preset", id: "p", name: "Renamed" },
       { type: "delete-preset", id: "p" },
+      { type: "clear-active" },
       { type: "restore", state },
     ];
 
@@ -414,12 +415,60 @@ describe("FilterCommand", () => {
       false,
     );
     expect(isFilterCommand({ type: "apply-preset", id: "p", extra: true })).toBe(false);
+    expect(isFilterCommand({ type: "clear-active", extra: true })).toBe(false);
+    expect(isFilterCommand(Object.create({ type: "clear-active" }))).toBe(false);
     expect(isFilterCommand({ type: "restore", state: { ...state, compactHidden: "no" } })).toBe(
       false,
     );
     expect(
       isFilterState({ ...state, linkRules: [{ host: "x", dest: "article", extra: true }] }),
     ).toBe(false);
+  });
+
+  it("clears all active criteria and onlyMyLanguages atomically while preserving non-active fields", () => {
+    const active: FilterState = {
+      enabled: false,
+      criteria: {
+        "kind:video": "hide",
+        "kind:photo": "only",
+        "kind:link": "hide",
+      },
+      onlyMyLanguages: true,
+      myLanguages: ["ja", "en"],
+      linkRules: [{ host: "lemmy.world", dest: "reddit" }],
+      presets: [
+        {
+          id: "p1",
+          name: "Reading",
+          criteria: { "kind:link": "only" },
+          onlyMyLanguages: true,
+          myLanguages: ["ja"],
+        },
+      ],
+      compactHidden: true,
+      scopeBindings: { home: "p1" },
+    };
+
+    const cleared = applyFilterCommand(active, { type: "clear-active" });
+    expect(cleared).toEqual({
+      enabled: false,
+      criteria: {},
+      onlyMyLanguages: false,
+      myLanguages: ["ja", "en"],
+      linkRules: [{ host: "lemmy.world", dest: "reddit" }],
+      presets: active.presets,
+      compactHidden: true,
+      scopeBindings: { home: "p1" },
+    });
+
+    // Already inactive: returns the exact same reference (no-op).
+    expect(applyFilterCommand(cleared, { type: "clear-active" })).toBe(cleared);
+
+    // Works when only criteria OR only onlyMyLanguages is active.
+    const onlyLang: FilterState = { ...cleared, onlyMyLanguages: true };
+    expect(applyFilterCommand(onlyLang, { type: "clear-active" })).toEqual(cleared);
+    const onlyCriteria: FilterState = { ...cleared, criteria: { "kind:video": "only" } };
+    expect(applyFilterCommand(onlyCriteria, { type: "clear-active" })).toEqual(cleared);
   });
 
   it("treats equivalent selection data as stable but detects each selection surface", () => {

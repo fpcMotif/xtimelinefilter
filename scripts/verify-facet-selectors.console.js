@@ -1,9 +1,8 @@
 /*
  * Live-DOM verification of the AMBER FacetSelectors (src/content/selectors.ts).
- * Tracking record: docs/research/verify-filter-dom.md.
  *
  * WHY: tweet-read/facets.ts reads each Tweet's Facets through FacetSelectors that
- * are ASSUMPTIONS until confirmed on real x.com (MISSION.md: assumption ≠ proof).
+ * are unverified DOM assumptions until confirmed on real x.com.
  * happy-dom fixtures prove the LOGIC, never that the selectors match live posts.
  *
  * HOW TO RUN (no extension build needed):
@@ -12,7 +11,7 @@
  *   2. DevTools → Console → paste this whole file → Enter.
  *   3. Read the table. SCROLL a few screens through mixed content (photos, native
  *      video, GIFs, quotes, link cards, reposts) and re-run to accumulate samples.
- *   4. Record the verdicts in docs/research/verify-filter-dom.md.
+ *   4. Update any drifted hooks in src/content/selectors.ts based on the verdicts.
  *
  * IT DOES NOT trust the selector under test. For each facet it computes an
  * INDEPENDENT ground-truth (GT) from a different DOM fact, then asserts the
@@ -42,7 +41,7 @@ const isVideoThumb = (img) => /video_thumb/.test(img.getAttribute("src") || "");
     // Owner "liked" (the like button's testid flips to unlike). Read HOST-scoped,
     // mirroring facets.ts scopedHas, so a quoted post's bar can't leak. VERIFIED
     // 2026-06-27. NB: no inline bookmark button exists on this build, so there is
-    // no "bookmarked" hook to probe (see verify-filter-dom.md).
+    // no "bookmarked" DOM hook to probe.
     LIKED: '[data-testid="unlike"]',
   };
   const S = {

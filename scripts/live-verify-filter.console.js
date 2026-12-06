@@ -152,7 +152,7 @@ const stubs = () => document.querySelectorAll("[data-lasso-filter-stub]").length
       : "✅ all automated checks PASSED",
   );
   console.log(
-    "MANUAL steps left: (1) set a chip, Save a preset, RELOAD x.com, re-open the pill → preset persists & re-applies, badge count correct. (2) For compact mode: enable 'Hide filtered posts completely' in the popup, then scroll several screens watching for over-fetch / scroll-jumps (ADR-0010 / verify-filter-virtualization-dom.md).",
+    "MANUAL steps left: (1) set a chip, Save a preset, RELOAD x.com, re-open the pill → preset persists & re-applies, badge count correct. (2) For compact mode: enable 'Hide filtered posts completely' in the popup, then scroll several screens watching for virtualization over-fetch or scroll-jumps.",
   );
   return log;
 })();

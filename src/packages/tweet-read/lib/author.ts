@@ -8,8 +8,8 @@ export type TweetType = "tweet" | "retweet" | "promoted";
 
 /**
  * Pure, ISOLATED-world-safe extraction of the author from a tweet article.
- * Leaves userId undefined (rest_id is not in the DOM — resolved later via
- * UserByScreenName). See docs/research/03-tweet-extraction.md.
+ * Leaves userId undefined because X does not reliably expose numeric `rest_id`
+ * in the tweet DOM (it is resolved later via UserByScreenName when needed).
  */
 export function author(article: Element): TweetAuthor | null {
   if (!isTweet(article)) return null;

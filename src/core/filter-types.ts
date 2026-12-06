@@ -1,7 +1,5 @@
 /**
- * Shared contracts for the Filter capability (Lasso's second capability — see
- * GLOSSARY.md "Filter terms" and the design spec
- * docs/superpowers/specs/2026-06-14-timeline-content-filter-design.md).
+ * Shared contracts for the timeline Filter capability.
  *
  * Types only — no logic. The pure units (link-classifier, tweet-read,
  * timeline-filter) and the filter-store consume these.
@@ -102,9 +100,8 @@ export interface FilterState {
 export type FilterVerdict = "show" | "hide";
 
 /**
- * Which timeline the user is on, resolved from the path by `content/route.ts`.
- * Distinct from the *Filter scope* of GLOSSARY.md, which names the whole set
- * of timelines the Filter may run on; this is one member of that set, identified.
+ * Which specific timeline the user is on, resolved from the path by
+ * `content/route.ts` (one member of the set of timelines the Filter may run on).
  *
  * Home, List, and profile are bindable — each can carry its own preset (spec
  * #31). Bookmarks and History run the Filter but cannot yet be bound, so they

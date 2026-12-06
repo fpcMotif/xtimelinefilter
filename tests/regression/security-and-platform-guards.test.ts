@@ -22,6 +22,7 @@ const SRC_ROOT = join(__dirname, "../../src");
 const BACKGROUND_DIR = join(SRC_ROOT, "background");
 const CORE_DIR = join(SRC_ROOT, "core");
 const MAIN_WORLD_FILE = join(SRC_ROOT, "content/main-world.ts");
+const LOCAL_STORE_FILE = join(SRC_ROOT, "packages/folders/lib/local-store.ts");
 
 function nonTestSourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -241,6 +242,23 @@ const CHROME_106_FLOOR_RULES: readonly GuardRule[] = [
   },
 ];
 
+const SAVED_POSTS_CURSOR_RULES: readonly GuardRule[] = [
+  {
+    label: "objectStore(Stores.SAVED_POSTS).getAll()",
+    pattern:
+      /\bobjectStore\s*\(\s*(?:Stores\s*\.\s*SAVED_POSTS|["'`]savedPosts["'`])\s*\)(?:\s*\.\s*index\s*\([^)]*\))?\s*\.\s*getAll\s*\(/,
+    bad: "const req = tx.objectStore(Stores.SAVED_POSTS).getAll()",
+    fine: "const req = tx.objectStore(Stores.SAVED_POSTS).openCursor()",
+  },
+  {
+    label: "SAVED_POSTS store variable .getAll()",
+    pattern:
+      /\b(?:const|let|var)\s+(\w+)\s*=\s*[^;\n]*\bobjectStore\s*\(\s*(?:Stores\s*\.\s*SAVED_POSTS|["'`]savedPosts["'`])\s*\)(?:(?!(?:const|let|var)\s+\1\b|\basync\b|\bprivate\b)[\s\S])*?\b\1(?:\s*\.\s*index\s*\([^)]*\))?\s*\.\s*getAll\s*\(/,
+    bad: "const posts = tx.objectStore(Stores.SAVED_POSTS);\nconst req = posts.getAll();",
+    fine: "const posts = tx.objectStore(Stores.SAVED_POSTS);\nconst req = posts.openCursor();\nconst folders = tx.objectStore(Stores.FOLDERS);\nfolders.getAll();",
+  },
+];
+
 describe("security and platform-floor structural guards", () => {
   it("every guard pattern catches its banned shape and spares its safe counterpart", () => {
     const allRules: readonly GuardRule[] = [
@@ -250,6 +268,7 @@ describe("security and platform-floor structural guards", () => {
       ...MAIN_WORLD_ISOLATION_RULES,
       ...CORE_DOM_FREE_RULES,
       ...CHROME_106_FLOOR_RULES,
+      ...SAVED_POSTS_CURSOR_RULES,
     ];
     for (const { label, pattern, bad, fine } of allRules) {
       expect(pattern.test(bad), `${label} should match: ${bad}`).toBe(true);
@@ -262,6 +281,7 @@ describe("security and platform-floor structural guards", () => {
     expect(nonTestSourceFiles(BACKGROUND_DIR).length).toBeGreaterThanOrEqual(8);
     expect(nonTestSourceFiles(CORE_DIR).length).toBeGreaterThanOrEqual(30);
     expect(readFileSync(MAIN_WORLD_FILE, "utf8").length).toBeGreaterThan(200);
+    expect(readFileSync(LOCAL_STORE_FILE, "utf8").length).toBeGreaterThan(200);
   });
 
   it("bans DOM HTML injection sinks and dynamic code evaluation in non-test src/", () => {
@@ -309,6 +329,14 @@ describe("security and platform-floor structural guards", () => {
     expect(
       offenders,
       "manifest minimum_chrome_version is 106 — avoid post-106 array/URL methods (toSorted, toReversed, toSpliced, URL.canParse)",
+    ).toEqual([]);
+  });
+
+  it("bans unbounded SAVED_POSTS.getAll() reads in src/packages/folders/lib/local-store.ts", () => {
+    const offenders = findOffenders([LOCAL_STORE_FILE], SAVED_POSTS_CURSOR_RULES);
+    expect(
+      offenders,
+      "savedPosts queries in local-store.ts must stream via IDB cursors or keyed reads instead of loading the entire store with getAll()",
     ).toEqual([]);
   });
 });

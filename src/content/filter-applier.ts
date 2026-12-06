@@ -193,7 +193,7 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   // Two live-DOM swaps need a re-classify of an already-seen article:
   //  (1) X hydrates a tweet's video player LAZILY: for the first beat after a cell
   //      mounts, a video post is just a `tweetPhoto` poster — byte-for-byte like a
-  //      photo (verify-filter-virtualization-dom.md). Classified once on mount, it
+  //      photo in the initial virtualized render. Classified once on mount, it
   //      reads hasVideo:false and (under "video only") collapses / (under "video
   //      hide") wrongly shows. So re-classify when its player hydrates in.
   //  (2) The Owner likes a post WHILE reading it: the action-bar like button's

@@ -2,8 +2,8 @@ import { Selectors } from "@/content/selectors";
 
 /**
  * Resolves the tweet article X's native j/k cursor currently points at, using the
- * verified read recipe (docs/research/07): aria-activedescendant → getElementById
- * → closest(article), then document.activeElement, then :focus-within. Never cache
+ * verified DOM read order: aria-activedescendant → getElementById →
+ * closest(article), then document.activeElement, then :focus-within. Never cache
  * the node — the timeline is virtualized; re-query every keypress.
  */
 export function getFocusedTweet(doc: Document = document): Element | null {

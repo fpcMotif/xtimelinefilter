@@ -10,10 +10,10 @@ import type * as SelectionStoreModule from "@/core/selection-store";
 // collaborators together. We mock every collaborator, capture the closures they
 // receive (the deps objects, scanner/keyboard/route callbacks, the rendered App
 // and Overlay vnodes), then drive each one — the only honest way to cover an
-// import-time entry point (unit-test-design.md §11). The hover/select-tap/overlay
-// mechanics themselves live in their own dedicated suites (hover-tracker.test.ts,
-// select-tap.test.ts, overlay-lifecycle.test.ts); here we only verify main.tsx
-// wires the right deps into them.
+// import-time entry point without coupling to real browser globals. The
+// hover/select-tap/overlay mechanics themselves live in their own dedicated
+// suites (hover-tracker.test.ts, select-tap.test.ts, overlay-lifecycle.test.ts);
+// here we only verify main.tsx wires the right deps into them.
 
 type AnyFn = (...args: unknown[]) => unknown;
 type ControllerDeps = {

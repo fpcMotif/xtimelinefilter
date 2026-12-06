@@ -244,4 +244,29 @@ describe("filter-domain invariants", () => {
       ),
     );
   });
+
+  test("clear-active resets criteria and onlyMyLanguages, preserves other fields, and is idempotent", () => {
+    const clear: FilterCommand = { type: "clear-active" };
+    expect(isFilterCommand(clear)).toBe(true);
+    fc.assert(
+      fc.property(stateArb, (state) => {
+        const cleared = applyFilterCommand(state, clear);
+        expect(isFilterState(cleared)).toBe(true);
+        expect(normalizeFilterState(cleared, DEFAULTS)).toEqual(cleared);
+        expect(cleared.criteria).toEqual({});
+        expect(cleared.onlyMyLanguages).toBe(false);
+        expect(cleared.enabled).toBe(state.enabled);
+        expect(cleared.myLanguages).toEqual(state.myLanguages);
+        expect(cleared.linkRules).toEqual(state.linkRules);
+        expect(cleared.presets).toEqual(state.presets);
+        expect(cleared.compactHidden).toBe(state.compactHidden);
+        expect(cleared.scopeBindings).toEqual(state.scopeBindings);
+        if (Object.keys(state.criteria).length === 0 && !state.onlyMyLanguages) {
+          expect(cleared).toBe(state);
+        }
+        expect(applyFilterCommand(cleared, clear)).toBe(cleared);
+      }),
+      { numRuns: 300 },
+    );
+  });
 });

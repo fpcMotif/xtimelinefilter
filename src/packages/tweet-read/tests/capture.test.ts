@@ -5,10 +5,9 @@ import { instanceOf, present } from "@/core/narrow";
 import { capture } from "../index";
 
 /**
- * Fixtures model our ASSUMED x.com structure. The media-URL, timestamp and
- * follow-button hooks are AMBER until confirmed on live x.com
- * (verify-capture-dom.md) — a green test proves the capture LOGIC, not that the
- * selectors match real posts.
+ * Fixtures model our assumed x.com DOM structure. The media-URL, timestamp and
+ * follow-button hooks are AMBER until confirmed on live x.com — a green test
+ * proves the capture LOGIC, not that the selectors match real posts.
  */
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");

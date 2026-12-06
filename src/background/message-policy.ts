@@ -19,54 +19,63 @@ const contentSettingsPatch = (message: Message): boolean => {
   );
 };
 
+const OPTIONS_ONLY: readonly SenderCapability[] = ["options"];
+const OPTIONS_AND_POPUP: readonly SenderCapability[] = ["options", "popup"];
+const OPTIONS_AND_CONTENT: readonly SenderCapability[] = ["options", "x-content", "social-content"];
+
 /**
- * Which collections operations each surface may submit, as EXACT enumerated
- * sets rather than a prefix or a "reads are fine" rule. A later ticket adding an
- * operation must extend these tables and their test deliberately — it cannot
- * widen a surface by omission.
+ * Compile-time exhaustive capability matrix for `lasso:collections`.
+ *
+ * Every operation must explicitly declare its allowed surfaces via one of the
+ * shared surface sets above rather than falling through to an implicit default.
+ * Adding a new `CollectionsOperation` is a TypeScript compile error here until
+ * its exact allowed surfaces are declared deliberately.
  *
  * Options runs the Folders workshop, so it may submit everything. The popup only
- * renders a count. Top-level x.com content runs the save gesture and its picker:
- * it lists Folders, asks which hold a post, creates a Folder inline, saves and
- * unsaves — and deliberately gets NO count read, because nothing in the page
- * shows one.
+ * renders a count. Top-level x.com and social content run the save gesture and
+ * its picker: they list Folders, ask which hold a post, create a Folder inline,
+ * save and unsave — and deliberately get NO count read, because nothing in the
+ * page shows one.
  */
-const POPUP_COLLECTIONS = new Set<CollectionsOperation>(["counts"]);
-const X_CONTENT_COLLECTIONS = new Set<CollectionsOperation>([
-  // `begin` is here because content WRITES: every write carries a Clear fence,
-  // and the token has to be minted at the start of the gesture — a token minted
-  // worker-side at write time would always be current and fence nothing.
-  "begin",
-  "list-folders",
-  "folders-holding",
-  "create-folder",
-  "save-post",
-  "save-to-default-folder",
-  "remove-from-folder",
-  "delete-saved-post",
-]);
-const SOCIAL_CONTENT_COLLECTIONS = new Set<CollectionsOperation>([
-  "begin",
-  "list-folders",
-  "folders-holding",
-  "create-folder",
-  "save-post",
-  "save-to-default-folder",
-  "remove-from-folder",
-  "delete-saved-post",
-]);
+export const COLLECTIONS_CAPABILITY_POLICY: Record<
+  CollectionsOperation,
+  readonly SenderCapability[]
+> = {
+  // `begin` is granted to content because content WRITES: every write carries a
+  // Clear fence, and the token has to be minted at the start of the gesture — a
+  // token minted worker-side at write time would always be current and fence nothing.
+  begin: OPTIONS_AND_CONTENT,
+  "list-folders": OPTIONS_AND_CONTENT,
+  "folders-holding": OPTIONS_AND_CONTENT,
+  "create-folder": OPTIONS_AND_CONTENT,
+  "rename-folder": OPTIONS_ONLY,
+  "reorder-folders": OPTIONS_ONLY,
+  "delete-folder": OPTIONS_ONLY,
+  "save-post": OPTIONS_AND_CONTENT,
+  "save-to-default-folder": OPTIONS_AND_CONTENT,
+  "remove-from-folder": OPTIONS_AND_CONTENT,
+  "delete-saved-post": OPTIONS_AND_CONTENT,
+  "get-saved-post": OPTIONS_ONLY,
+  "set-note": OPTIONS_ONLY,
+  "set-tags": OPTIONS_ONLY,
+  "record-bookmark-evidence": OPTIONS_ONLY,
+  "list-bookmark-evidence": OPTIONS_ONLY,
+  "count-folder": OPTIONS_ONLY,
+  "count-folder-shared": OPTIONS_ONLY,
+  "count-folders": OPTIONS_ONLY,
+  counts: OPTIONS_AND_POPUP,
+  "read-folder-page": OPTIONS_ONLY,
+  "sync-now": OPTIONS_ONLY,
+  "replica-status": OPTIONS_ONLY,
+};
 
 function collectionsCapability(capability: SenderCapability, message: Message): boolean {
-  // Typed against the family's own operation list, so a removed or misspelled
-  // operation in either set above is a type error rather than a silent grant —
-  // and an operation this build does not know is denied outright, including for
-  // Options, rather than reaching a handler that has no case for it.
+  // Typed against the family's own operation list, so an operation this build
+  // does not know is denied outright, including for Options, rather than
+  // reaching a handler that has no case for it.
   const operation = COLLECTIONS_OPERATIONS.find((name) => name === message.operation);
   if (operation === undefined) return false;
-  if (capability === "options") return true;
-  if (capability === "popup") return POPUP_COLLECTIONS.has(operation);
-  if (capability === "x-content") return X_CONTENT_COLLECTIONS.has(operation);
-  return capability === "social-content" && SOCIAL_CONTENT_COLLECTIONS.has(operation);
+  return COLLECTIONS_CAPABILITY_POLICY[operation].includes(capability);
 }
 
 /**

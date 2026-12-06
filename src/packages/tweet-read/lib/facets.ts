@@ -8,10 +8,10 @@ import { safe } from "./guard";
  * Pure, ISOLATED-world-safe extraction of a Tweet's Facets from its article.
  * Co-located sibling of author() under tweet-read. Every read is guarded so a
  * malformed/unexpected article degrades to partial Facets and NEVER throws
- * (fail-open, spec §8).
+ * (fail-open).
  *
- * The FacetSelectors it relies on are ASSUMPTIONS until confirmed on live x.com
- * (plan task 018 / verify-filter-dom.md).
+ * The FacetSelectors it relies on are unverified DOM assumptions until confirmed
+ * on live x.com via `scripts/verify-facet-selectors.console.js`.
  */
 
 /** A full hostname (one or more labels + a TLD). */

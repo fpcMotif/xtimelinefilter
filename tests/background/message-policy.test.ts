@@ -1,8 +1,16 @@
 import { describe, expect, it } from "bun:test";
 
-import { canHandleMessage } from "@/background/message-policy";
+import { canHandleMessage, COLLECTIONS_CAPABILITY_POLICY } from "@/background/message-policy";
 import type { SenderCapability } from "@/background/message-sender";
 import { COLLECTIONS_OPERATIONS, type CollectionsOperation } from "@/core/protocol/collections";
+
+const ALL_CAPABILITIES: readonly SenderCapability[] = [
+  "options",
+  "popup",
+  "x-content",
+  "social-content",
+  "unknown",
+];
 
 const allowed = (capability: SenderCapability, message: unknown): void =>
   expect(canHandleMessage(capability, message)).toBe(true);
@@ -74,58 +82,53 @@ describe("runtime message capability policy", () => {
     denied("popup", { type: "lasso:clear-data" });
   });
 
-  it("pins the popup's collections allow-list as an exact set: the counts summary and nothing else (ticket #74)", () => {
-    // Walks every operation the family knows about, so an operation added later
-    // (e.g. a Destination-seam `destination-status` or `sync-now`) must extend
-    // this literal ON PURPOSE rather than being granted to the popup by
-    // omission. #69 already scoped the family this way; this pins it here too,
-    // beside the popup's other capabilities, per ticket #74.
+  it("pins collections capabilities exhaustively across every operation and all 5 sender capabilities", () => {
+    // Walks every operation the family knows about and every sender capability,
+    // so an operation added later must declare its exact allowed surfaces in
+    // COLLECTIONS_CAPABILITY_POLICY and in this independent pin table.
     const POPUP_ALLOWED: readonly CollectionsOperation[] = ["counts"];
+    const CONTENT_ALLOWED: readonly CollectionsOperation[] = [
+      "begin",
+      "list-folders",
+      "folders-holding",
+      "create-folder",
+      "save-post",
+      "save-to-default-folder",
+      "remove-from-folder",
+      "delete-saved-post",
+    ];
+    const expectedAllowed: Record<SenderCapability, (op: CollectionsOperation) => boolean> = {
+      options: () => true,
+      popup: (op) => POPUP_ALLOWED.includes(op),
+      "x-content": (op) => CONTENT_ALLOWED.includes(op),
+      "social-content": (op) => CONTENT_ALLOWED.includes(op),
+      unknown: () => false,
+    };
+
+    expect(new Set(Object.keys(COLLECTIONS_CAPABILITY_POLICY))).toEqual(
+      new Set(COLLECTIONS_OPERATIONS),
+    );
+    expect(Object.keys(COLLECTIONS_CAPABILITY_POLICY)).toHaveLength(COLLECTIONS_OPERATIONS.length);
+
     for (const operation of COLLECTIONS_OPERATIONS) {
       const message = { type: "lasso:collections", operation };
-      expect(canHandleMessage("popup", message), operation).toBe(POPUP_ALLOWED.includes(operation));
+      for (const capability of ALL_CAPABILITIES) {
+        const expected = expectedAllowed[capability](operation);
+        expect(canHandleMessage(capability, message), `${capability}:${operation}`).toBe(expected);
+        expect(
+          COLLECTIONS_CAPABILITY_POLICY[operation].includes(capability),
+          `policy:${capability}:${operation}`,
+        ).toBe(expected);
+      }
+    }
+
+    // Unknown collections operations are denied across all 5 capabilities, including options.
+    for (const capability of ALL_CAPABILITIES) {
+      denied(capability, { type: "lasso:collections", operation: "not-a-real-operation" });
     }
   });
 
-  it("pins x-content's collections allow-list as an exact set: the save gesture and its picker, nothing else (ticket #71)", () => {
-    // Same walk as the popup's pin above. `delete-saved-post` completes the
-    // Undo a Folder Picker save arms: its first leg (`remove-from-folder`) was
-    // already granted, but the second (deleting a post THIS gesture minted)
-    // was missing here, so the worker silently dropped it.
-    const X_CONTENT_ALLOWED: readonly CollectionsOperation[] = [
-      "begin",
-      "list-folders",
-      "folders-holding",
-      "create-folder",
-      "save-post",
-      "save-to-default-folder",
-      "remove-from-folder",
-      "delete-saved-post",
-    ];
-    for (const operation of COLLECTIONS_OPERATIONS) {
-      const message = { type: "lasso:collections", operation };
-      expect(canHandleMessage("x-content", message), operation).toBe(
-        X_CONTENT_ALLOWED.includes(operation),
-      );
-    }
-  });
   it("limits social content to the Folder save surface", () => {
-    const SOCIAL_ALLOWED: readonly CollectionsOperation[] = [
-      "begin",
-      "list-folders",
-      "folders-holding",
-      "create-folder",
-      "save-post",
-      "save-to-default-folder",
-      "remove-from-folder",
-      "delete-saved-post",
-    ];
-    for (const operation of COLLECTIONS_OPERATIONS) {
-      const message = { type: "lasso:collections", operation };
-      expect(canHandleMessage("social-content", message), operation).toBe(
-        SOCIAL_ALLOWED.includes(operation),
-      );
-    }
     denied("social-content", { type: "lasso:settings", operation: "read" });
     denied("social-content", { type: "lasso:filter", operation: "read" });
   });

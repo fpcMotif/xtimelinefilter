@@ -4,6 +4,7 @@ import { installGlobal } from "@tests/helpers/fakes";
 
 import {
   isClearDataRequest,
+  isFilterRequest,
   isGraphqlCatalogRequest,
   isListCacheRequest,
   isListUsageRequest,
@@ -230,6 +231,38 @@ describe("filter request wrapper", () => {
     await expect(requestFilterRead(Array(65).fill("en"))).rejects.toThrow(
       "Invalid filter defaults",
     );
+    const clearSendMessage = installRuntime({ ok: true, state, written: true });
+    expect(
+      isFilterRequest({
+        type: "lasso:filter",
+        operation: "command",
+        defaultLanguages: ["en"],
+        command: { type: "clear-active" },
+      }),
+    ).toBe(true);
+    expect(
+      isFilterRequest({
+        type: "lasso:filter",
+        operation: "command",
+        defaultLanguages: ["en"],
+        command: { type: "clear-active", extra: true },
+      }),
+    ).toBe(false);
+    await expect(requestFilterCommand({ type: "clear-active" }, ["en"])).resolves.toEqual({
+      state,
+      written: true,
+    });
+    expect(clearSendMessage).toHaveBeenLastCalledWith({
+      type: "lasso:filter",
+      operation: "command",
+      defaultLanguages: ["en"],
+      command: { type: "clear-active" },
+    });
+    const extraKeyClear: unknown = Reflect.apply(requestFilterCommand, undefined, [
+      { type: "clear-active", extra: true },
+      ["en"],
+    ]);
+    await expect(extraKeyClear).rejects.toThrow("Invalid filter command");
     const malformed: unknown = Reflect.apply(requestFilterCommand, undefined, [
       { type: "cycle", id: "bad" },
       ["en"],

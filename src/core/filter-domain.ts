@@ -66,6 +66,7 @@ export type FilterCommand =
   | { type: "delete-preset"; id: string }
   | { type: "bind-scope"; key: FilterScopeKey; presetId: string }
   | { type: "unbind-scope"; key: FilterScopeKey }
+  | { type: "clear-active" }
   | { type: "restore"; state: FilterState };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -419,6 +420,8 @@ export function isFilterCommand(value: unknown): value is FilterCommand {
         isScopeKey(value.key) &&
         Object.keys(value).every((field) => field === "type" || field === "key")
       );
+    case "clear-active":
+      return has(value, "type") && Object.keys(value).length === 1;
     case "restore":
       return (
         isFilterState(value.state) &&
@@ -516,6 +519,10 @@ export function applyFilterCommand(state: FilterState, command: FilterCommand): 
       if (!Object.hasOwn(state.scopeBindings, command.key)) return state;
       const { [command.key]: _removed, ...scopeBindings } = state.scopeBindings;
       return { ...state, scopeBindings };
+    }
+    case "clear-active": {
+      if (Object.keys(state.criteria).length === 0 && !state.onlyMyLanguages) return state;
+      return { ...state, criteria: {}, onlyMyLanguages: false };
     }
     case "restore":
       return normalizeFilterState(command.state, state);

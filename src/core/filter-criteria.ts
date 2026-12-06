@@ -87,8 +87,8 @@ export const CRITERIA: readonly CriterionDef[] = [
     matches: (f) => f.role === "repost",
   },
   // Bookmarked is intentionally omitted — this X build renders no inline bookmark
-  // button, so there is no DOM signal to read (see verify-filter-dom.md). Deferred
-  // to a GraphQL-bookmarks follow-up.
+  // button, so there is no DOM signal to read. Deferred to a GraphQL-bookmarks
+  // follow-up.
   {
     id: "engagement:liked",
     family: "engagement",

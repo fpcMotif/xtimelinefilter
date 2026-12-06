@@ -6,9 +6,9 @@ import { instanceOf } from "@/core/narrow";
 import { facets } from "../index";
 
 /**
- * Fixtures model our ASSUMED x.com structure (FacetSelectors). They are confirmed
- * on live x.com by plan task 018 (verify-filter-dom.md) — until then a green test
- * proves the extraction LOGIC, not that the selectors match real posts.
+ * Fixtures model our assumed x.com DOM structure (FacetSelectors). A green test
+ * here proves the extraction LOGIC, not that every selector matches live posts
+ * (verify live hooks with `scripts/verify-facet-selectors.console.js`).
  */
 function article(innerHTML: string): Element {
   const wrap = document.createElement("div");

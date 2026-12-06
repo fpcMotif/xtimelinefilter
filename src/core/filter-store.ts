@@ -45,6 +45,8 @@ export interface FilterStore {
   setEnabled: (on: boolean) => void;
   setCompactHidden: (on: boolean) => void;
   setRevealed: (on: boolean) => void;
+  /** Clear all active criteria and `onlyMyLanguages` in one atomic command. */
+  clearActive: () => void;
   savePreset: (name: string) => string;
   applyPreset: (id: string) => void;
   renamePreset: (id: string, name: string) => void;
@@ -85,6 +87,7 @@ const resumesFiltering = (
     case "restore":
       return true;
     case "apply-preset":
+    case "clear-active":
       return before !== after;
     case "set-compact-hidden":
     case "save-preset":
@@ -277,6 +280,7 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     setRevealed: (on) => {
       revealed.value = on && state.value.enabled;
     },
+    clearActive: () => dispatch({ type: "clear-active" }),
     savePreset(name) {
       const id = globalThis.crypto.randomUUID();
       dispatch({ type: "save-preset", id, name });
