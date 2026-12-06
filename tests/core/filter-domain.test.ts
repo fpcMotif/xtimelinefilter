@@ -4,6 +4,7 @@ import {
   applyFilterCommand,
   bindingKey,
   defaultFilterState,
+  encodeFilterState,
   isFilterCommand,
   isFilterState,
   MAX_FILTER_LANGUAGE_LENGTH,
@@ -12,6 +13,7 @@ import {
   MAX_FILTER_SCOPE_BINDINGS,
   normalizeFilterState,
   normalizeLangs,
+  sameFilterState,
   selectionChanged,
 } from "@/core/filter-domain";
 import type { FilterState } from "@/core/filter-types";
@@ -452,5 +454,92 @@ describe("FilterCommand", () => {
     expect(compact.compactHidden).toBe(true);
     expect(renamed.presets[0]?.name).toBe("Two");
     expect(deleted.presets).toEqual([]);
+  });
+
+  it("encodes FilterState sparsely and round-trips through normalizeFilterState", () => {
+    const defaults = defaultFilterState(["en-US"]);
+    expect(encodeFilterState(defaults, defaults)).toEqual({});
+
+    const customized: FilterState = {
+      enabled: false,
+      criteria: { "kind:video": "hide" },
+      onlyMyLanguages: true,
+      myLanguages: ["ja", "en"],
+      linkRules: [{ host: "lemmy.world", dest: "reddit" }],
+      presets: [
+        { id: "p1", name: "Empty", criteria: {}, onlyMyLanguages: false },
+        {
+          id: "p2",
+          name: "Lang",
+          criteria: { "kind:photo": "only" },
+          onlyMyLanguages: true,
+          myLanguages: ["ja"],
+        },
+      ],
+      compactHidden: true,
+      scopeBindings: { home: "p1" },
+    };
+
+    const encoded = encodeFilterState(customized, defaults);
+    expect(encoded).toEqual({
+      enabled: false,
+      criteria: { "kind:video": "hide" },
+      onlyMyLanguages: true,
+      myLanguages: ["ja", "en"],
+      linkRules: [{ host: "lemmy.world", dest: "reddit" }],
+      presets: [
+        { id: "p1", name: "Empty" },
+        {
+          id: "p2",
+          name: "Lang",
+          criteria: { "kind:photo": "only" },
+          onlyMyLanguages: true,
+          myLanguages: ["ja"],
+        },
+      ],
+      compactHidden: true,
+      scopeBindings: { home: "p1" },
+    });
+    expect(normalizeFilterState(encoded, defaults)).toEqual(customized);
+  });
+
+  it("compares full FilterState values across all fields and optional preset languages", () => {
+    const base = defaultFilterState(["en"]);
+    expect(sameFilterState(base, base)).toBe(true);
+    expect(sameFilterState(base, { ...base })).toBe(true);
+    expect(sameFilterState(base, { ...base, compactHidden: true })).toBe(false);
+    expect(
+      sameFilterState(
+        { ...base, criteria: { "kind:video": "only", "kind:photo": "hide" } },
+        { ...base, criteria: { "kind:photo": "hide", "kind:video": "only" } },
+      ),
+    ).toBe(true);
+
+    const withNoLangPreset: FilterState = {
+      ...base,
+      presets: [{ id: "p1", name: "P", criteria: {}, onlyMyLanguages: false }],
+    };
+    const withLangPreset: FilterState = {
+      ...base,
+      presets: [{ id: "p1", name: "P", criteria: {}, onlyMyLanguages: false, myLanguages: ["en"] }],
+    };
+    expect(sameFilterState(withNoLangPreset, { ...withNoLangPreset })).toBe(true);
+    expect(sameFilterState(withNoLangPreset, withLangPreset)).toBe(false);
+    expect(sameFilterState(withLangPreset, withNoLangPreset)).toBe(false);
+    expect(sameFilterState(withLangPreset, { ...withLangPreset })).toBe(true);
+    expect(
+      sameFilterState(withLangPreset, {
+        ...base,
+        presets: [
+          { id: "p1", name: "P", criteria: {}, onlyMyLanguages: false, myLanguages: ["fr"] },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      sameFilterState(withNoLangPreset, {
+        ...withNoLangPreset,
+        scopeBindings: { home: "p1" },
+      }),
+    ).toBe(false);
   });
 });

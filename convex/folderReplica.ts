@@ -1,7 +1,7 @@
 import { getConvexSize, v } from "convex/values";
 
 import { mutation as convexMutation, query } from "./_generated/server";
-import { replicaChangeValidator, replicaMutationValidator } from "./folderReplicaValidators";
+import { wirePullChangeValidator, wirePushMutationValidator } from "./folderReplicaValidators";
 import { assertDeviceKey } from "./lib/auth";
 
 /** Bounds a transaction well below Convex document, I/O, and response limits. */
@@ -23,10 +23,114 @@ const MAX_TAGS = 32;
 const MAX_ATOMIC_GROUP_SIZE = 200;
 
 const replicaResultValidator = v.object({
-  operationId: v.string(),
   status: v.union(v.literal("accepted"), v.literal("conflict")),
   revision: v.number(),
+  unchanged: v.optional(v.literal(true)),
 });
+
+type WirePushSavedPostValue = {
+  statusId?: string;
+  permalink?: string | null;
+  author?: { screenName: string; userId?: string };
+  text?: string;
+  media?: Array<{ kind: "photo" | "video"; url?: string }>;
+  postedAt?: string;
+  capturedAt: number;
+  note?: string;
+  tags?: string[];
+};
+
+type WirePushEntity =
+  | {
+      kind: "folder";
+      key?: string;
+      folderId: string;
+      value: {
+        folderId?: string;
+        name: string;
+        sortIndex: number;
+        createdAt: number;
+        updatedAt?: number;
+        deletedAt?: number | null;
+      } | null;
+    }
+  | {
+      kind: "saved-post";
+      key?: string;
+      statusId: string;
+      value: WirePushSavedPostValue | null;
+    }
+  | {
+      kind: "folder-membership";
+      key?: string;
+      folderId: string;
+      statusId: string;
+      value: { folderId?: string; statusId?: string; addedAt: number } | null;
+    }
+  | {
+      kind: "bookmark-evidence";
+      key?: string;
+      statusId: string;
+      xAccountId: string;
+      value: {
+        statusId?: string;
+        xAccountId?: string;
+        outcome: "confirmed" | "failed" | "skipped";
+        observedAt: number;
+      } | null;
+    };
+
+type WirePushMutation = {
+  operationId: string;
+  baseRevision?: number;
+  atomicGroupId?: string;
+  atomicGroupSize?: number;
+  entity: WirePushEntity;
+};
+
+type WirePullSavedPostValue = {
+  permalink?: string;
+  author?: { screenName: string; userId?: string };
+  text?: string;
+  media?: Array<{ kind: "photo" | "video"; url?: string }>;
+  postedAt?: string;
+  capturedAt: number;
+  note?: string;
+  tags?: string[];
+};
+
+type WirePullEntity =
+  | {
+      kind: "folder";
+      folderId: string;
+      value: {
+        name: string;
+        sortIndex: number;
+        createdAt: number;
+        updatedAt?: number;
+        deletedAt?: number;
+      } | null;
+    }
+  | {
+      kind: "saved-post";
+      statusId: string;
+      value: WirePullSavedPostValue | null;
+    }
+  | {
+      kind: "folder-membership";
+      folderId: string;
+      statusId: string;
+      value: { addedAt: number } | null;
+    }
+  | {
+      kind: "bookmark-evidence";
+      statusId: string;
+      xAccountId: string;
+      value: {
+        outcome: "confirmed" | "failed" | "skipped";
+        observedAt: number;
+      } | null;
+    };
 
 type SavedPostValue = {
   statusId: string;
@@ -125,13 +229,7 @@ function assertRevision(field: string, value: number): void {
   }
 }
 
-function assertSavedPost(value: SavedPostValue, statusId: string): void {
-  if (value.statusId !== statusId) {
-    throw new Error(
-      "Replica data rejected: saved-post value.statusId does not match entity statusId",
-    );
-  }
-  assertString("saved-post.statusId", value.statusId, MAX_IDENTIFIER_BYTES);
+function assertSavedPost(value: SavedPostValue): void {
   if (value.permalink !== null)
     assertString("saved-post.permalink", value.permalink, MAX_URL_BYTES);
   if (value.author) {
@@ -157,20 +255,208 @@ function assertSavedPost(value: SavedPostValue, statusId: string): void {
   for (const tag of value.tags) assertString("saved-post.tags", tag, MAX_TAG_BYTES);
 }
 
-function assertEntity(entity: ReplicaEntity): void {
-  assertString("entity.key", entity.key, MAX_KEY_BYTES);
-  switch (entity.kind) {
+function hydrateEntity(wire: WirePushEntity): ReplicaEntity {
+  switch (wire.kind) {
     case "folder": {
-      assertString("folderId", entity.folderId, MAX_IDENTIFIER_BYTES);
-      if (entity.key !== key(["folder", entity.folderId])) {
+      assertString("folderId", wire.folderId, MAX_IDENTIFIER_BYTES);
+      const expectedKey = key(["folder", wire.folderId]);
+      if (wire.key !== undefined && wire.key !== expectedKey) {
         throw new Error("Replica data rejected: folder key does not match folderId");
       }
-      if (entity.value === null) return;
-      if (entity.value.folderId !== entity.folderId) {
+      if (wire.value === null) {
+        return { kind: "folder", key: expectedKey, folderId: wire.folderId, value: null };
+      }
+      if (wire.value.folderId !== undefined && wire.value.folderId !== wire.folderId) {
         throw new Error(
           "Replica data rejected: folder value.folderId does not match entity folderId",
         );
       }
+      return {
+        kind: "folder",
+        key: expectedKey,
+        folderId: wire.folderId,
+        value: {
+          folderId: wire.folderId,
+          name: wire.value.name,
+          sortIndex: wire.value.sortIndex,
+          createdAt: wire.value.createdAt,
+          updatedAt: wire.value.updatedAt ?? wire.value.createdAt,
+          deletedAt: wire.value.deletedAt ?? null,
+        },
+      };
+    }
+    case "saved-post": {
+      assertString("statusId", wire.statusId, MAX_IDENTIFIER_BYTES);
+      const expectedKey = key(["saved-post", wire.statusId]);
+      if (wire.key !== undefined && wire.key !== expectedKey) {
+        throw new Error("Replica data rejected: saved-post key does not match statusId");
+      }
+      if (wire.value === null) {
+        return { kind: "saved-post", key: expectedKey, statusId: wire.statusId, value: null };
+      }
+      if (wire.value.statusId !== undefined && wire.value.statusId !== wire.statusId) {
+        throw new Error(
+          "Replica data rejected: saved-post value.statusId does not match entity statusId",
+        );
+      }
+      return {
+        kind: "saved-post",
+        key: expectedKey,
+        statusId: wire.statusId,
+        value: {
+          statusId: wire.statusId,
+          permalink: wire.value.permalink ?? null,
+          ...(wire.value.author !== undefined ? { author: wire.value.author } : {}),
+          ...(wire.value.text !== undefined ? { text: wire.value.text } : {}),
+          media: wire.value.media ?? [],
+          ...(wire.value.postedAt !== undefined ? { postedAt: wire.value.postedAt } : {}),
+          capturedAt: wire.value.capturedAt,
+          note: wire.value.note ?? "",
+          tags: wire.value.tags ?? [],
+        },
+      };
+    }
+    case "folder-membership": {
+      assertString("folderId", wire.folderId, MAX_IDENTIFIER_BYTES);
+      assertString("statusId", wire.statusId, MAX_IDENTIFIER_BYTES);
+      const expectedKey = key(["folder-membership", wire.folderId, wire.statusId]);
+      if (wire.key !== undefined && wire.key !== expectedKey) {
+        throw new Error("Replica data rejected: folder-membership key does not match foreign keys");
+      }
+      if (wire.value === null) {
+        return {
+          kind: "folder-membership",
+          key: expectedKey,
+          folderId: wire.folderId,
+          statusId: wire.statusId,
+          value: null,
+        };
+      }
+      if (
+        (wire.value.folderId !== undefined && wire.value.folderId !== wire.folderId) ||
+        (wire.value.statusId !== undefined && wire.value.statusId !== wire.statusId)
+      ) {
+        throw new Error(
+          "Replica data rejected: folder-membership value does not match foreign keys",
+        );
+      }
+      return {
+        kind: "folder-membership",
+        key: expectedKey,
+        folderId: wire.folderId,
+        statusId: wire.statusId,
+        value: {
+          folderId: wire.folderId,
+          statusId: wire.statusId,
+          addedAt: wire.value.addedAt,
+        },
+      };
+    }
+    case "bookmark-evidence": {
+      assertString("statusId", wire.statusId, MAX_IDENTIFIER_BYTES);
+      assertString("xAccountId", wire.xAccountId, MAX_IDENTIFIER_BYTES);
+      const expectedKey = key(["bookmark-evidence", wire.statusId, wire.xAccountId]);
+      if (wire.key !== undefined && wire.key !== expectedKey) {
+        throw new Error("Replica data rejected: bookmark-evidence key does not match foreign keys");
+      }
+      if (wire.value === null) {
+        return {
+          kind: "bookmark-evidence",
+          key: expectedKey,
+          statusId: wire.statusId,
+          xAccountId: wire.xAccountId,
+          value: null,
+        };
+      }
+      if (
+        (wire.value.statusId !== undefined && wire.value.statusId !== wire.statusId) ||
+        (wire.value.xAccountId !== undefined && wire.value.xAccountId !== wire.xAccountId)
+      ) {
+        throw new Error(
+          "Replica data rejected: bookmark-evidence value does not match foreign keys",
+        );
+      }
+      return {
+        kind: "bookmark-evidence",
+        key: expectedKey,
+        statusId: wire.statusId,
+        xAccountId: wire.xAccountId,
+        value: {
+          statusId: wire.statusId,
+          xAccountId: wire.xAccountId,
+          outcome: wire.value.outcome,
+          observedAt: wire.value.observedAt,
+        },
+      };
+    }
+  }
+}
+
+function encodeWirePullEntity(entity: ReplicaEntity): WirePullEntity {
+  switch (entity.kind) {
+    case "folder":
+      return {
+        kind: "folder",
+        folderId: entity.folderId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                name: entity.value.name,
+                sortIndex: entity.value.sortIndex,
+                createdAt: entity.value.createdAt,
+                ...(entity.value.updatedAt !== entity.value.createdAt
+                  ? { updatedAt: entity.value.updatedAt }
+                  : {}),
+                ...(entity.value.deletedAt !== null ? { deletedAt: entity.value.deletedAt } : {}),
+              },
+      };
+    case "saved-post":
+      return {
+        kind: "saved-post",
+        statusId: entity.statusId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                ...(entity.value.permalink !== null ? { permalink: entity.value.permalink } : {}),
+                ...(entity.value.author !== undefined ? { author: entity.value.author } : {}),
+                ...(entity.value.text !== undefined ? { text: entity.value.text } : {}),
+                ...(entity.value.media.length > 0 ? { media: entity.value.media } : {}),
+                ...(entity.value.postedAt !== undefined ? { postedAt: entity.value.postedAt } : {}),
+                capturedAt: entity.value.capturedAt,
+                ...(entity.value.note !== "" ? { note: entity.value.note } : {}),
+                ...(entity.value.tags.length > 0 ? { tags: entity.value.tags } : {}),
+              },
+      };
+    case "folder-membership":
+      return {
+        kind: "folder-membership",
+        folderId: entity.folderId,
+        statusId: entity.statusId,
+        value: entity.value === null ? null : { addedAt: entity.value.addedAt },
+      };
+    case "bookmark-evidence":
+      return {
+        kind: "bookmark-evidence",
+        statusId: entity.statusId,
+        xAccountId: entity.xAccountId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                outcome: entity.value.outcome,
+                observedAt: entity.value.observedAt,
+              },
+      };
+  }
+}
+
+function assertEntity(entity: ReplicaEntity): void {
+  assertString("entity.key", entity.key, MAX_KEY_BYTES);
+  switch (entity.kind) {
+    case "folder": {
+      if (entity.value === null) return;
       assertString("folder.name", entity.value.name, MAX_FOLDER_NAME_BYTES);
       assertCodePoints("folder.name", entity.value.name, MAX_FOLDER_NAME_CODE_POINTS);
       assertRevision("folder.sortIndex", entity.value.sortIndex);
@@ -188,58 +474,42 @@ function assertEntity(entity: ReplicaEntity): void {
       return;
     }
     case "saved-post": {
-      assertString("statusId", entity.statusId, MAX_IDENTIFIER_BYTES);
-      if (entity.key !== key(["saved-post", entity.statusId])) {
-        throw new Error("Replica data rejected: saved-post key does not match statusId");
-      }
-      if (entity.value !== null) assertSavedPost(entity.value, entity.statusId);
+      if (entity.value !== null) assertSavedPost(entity.value);
       return;
     }
     case "folder-membership": {
-      assertString("folderId", entity.folderId, MAX_IDENTIFIER_BYTES);
-      assertString("statusId", entity.statusId, MAX_IDENTIFIER_BYTES);
-      if (entity.key !== key(["folder-membership", entity.folderId, entity.statusId])) {
-        throw new Error("Replica data rejected: folder-membership key does not match foreign keys");
-      }
-      if (entity.value === null) return;
-      if (entity.value.folderId !== entity.folderId || entity.value.statusId !== entity.statusId) {
-        throw new Error(
-          "Replica data rejected: folder-membership value does not match foreign keys",
-        );
-      }
-      assertTime("folder-membership.addedAt", entity.value.addedAt);
+      if (entity.value !== null) assertTime("folder-membership.addedAt", entity.value.addedAt);
       return;
     }
     case "bookmark-evidence": {
-      assertString("statusId", entity.statusId, MAX_IDENTIFIER_BYTES);
-      assertString("xAccountId", entity.xAccountId, MAX_IDENTIFIER_BYTES);
-      if (entity.key !== key(["bookmark-evidence", entity.statusId, entity.xAccountId])) {
-        throw new Error("Replica data rejected: bookmark-evidence key does not match foreign keys");
-      }
-      if (entity.value === null) return;
-      if (
-        entity.value.statusId !== entity.statusId ||
-        entity.value.xAccountId !== entity.xAccountId
-      ) {
-        throw new Error(
-          "Replica data rejected: bookmark-evidence value does not match foreign keys",
-        );
-      }
-      assertTime("bookmark-evidence.observedAt", entity.value.observedAt);
+      if (entity.value !== null)
+        assertTime("bookmark-evidence.observedAt", entity.value.observedAt);
     }
   }
 }
 
-function assertBatch(mutations: readonly ReplicaMutation[]): void {
-  if (mutations.length > MAX_REPLICA_MUTATIONS) {
+function normalizeAndAssertBatch(rawMutations: readonly WirePushMutation[]): ReplicaMutation[] {
+  if (rawMutations.length > MAX_REPLICA_MUTATIONS) {
     throw new Error(`Replica capacity exceeded: at most ${MAX_REPLICA_MUTATIONS} mutations`);
   }
+  const mutations: ReplicaMutation[] = [];
   const operationIds = new Set<string>();
   const entityKeys = new Set<string>();
   const groups = new Map<string, { size: number; count: number }>();
   const closedGroups = new Set<string>();
   let activeGroupId: string | undefined;
-  for (const replicaMutation of mutations) {
+  for (const wireMutation of rawMutations) {
+    const replicaMutation: ReplicaMutation = {
+      operationId: wireMutation.operationId,
+      baseRevision: wireMutation.baseRevision ?? 0,
+      ...(wireMutation.atomicGroupId !== undefined
+        ? { atomicGroupId: wireMutation.atomicGroupId }
+        : {}),
+      ...(wireMutation.atomicGroupSize !== undefined
+        ? { atomicGroupSize: wireMutation.atomicGroupSize }
+        : {}),
+      entity: hydrateEntity(wireMutation.entity),
+    };
     assertString("operationId", replicaMutation.operationId, MAX_OPERATION_ID_BYTES);
     assertRevision("baseRevision", replicaMutation.baseRevision);
     if (getConvexSize(JSON.stringify(replicaMutation)) > MAX_REPLICA_MUTATION_BYTES) {
@@ -258,6 +528,7 @@ function assertBatch(mutations: readonly ReplicaMutation[]): void {
     }
     operationIds.add(replicaMutation.operationId);
     entityKeys.add(replicaMutation.entity.key);
+    mutations.push(replicaMutation);
 
     if (replicaMutation.atomicGroupId !== activeGroupId) {
       if (activeGroupId !== undefined) closedGroups.add(activeGroupId);
@@ -310,6 +581,7 @@ function assertBatch(mutations: readonly ReplicaMutation[]): void {
       throw new Error("Replica data rejected: atomic group is incomplete");
     }
   }
+  return mutations;
 }
 
 /**
@@ -320,7 +592,6 @@ function mergeRicherSavedPost(
   current: SavedPostValue,
   incoming: SavedPostValue,
 ): SavedPostValue | null {
-  if (current.statusId !== incoming.statusId) return null;
   if (
     current.note !== incoming.note ||
     current.tags.length !== incoming.tags.length ||
@@ -377,15 +648,15 @@ function mergeRicherSavedPost(
 export const push = convexMutation({
   args: {
     deviceKey: v.string(),
-    mutations: v.array(replicaMutationValidator),
+    mutations: v.array(wirePushMutationValidator),
   },
   returns: v.object({ results: v.array(replicaResultValidator) }),
   handler: async (ctx, args) => {
     assertDeviceKey(args.deviceKey);
-    assertBatch(args.mutations);
+    const mutations = normalizeAndAssertBatch(args.mutations);
 
     const known = await Promise.all(
-      args.mutations.map(async (replicaMutation) => {
+      mutations.map(async (replicaMutation) => {
         const [receipt, entity] = await Promise.all([
           ctx.db
             .query("folderReplicaReceipts")
@@ -400,17 +671,16 @@ export const push = convexMutation({
       }),
     );
     const mutationByKey = new Map(
-      args.mutations.map((replicaMutation) => [replicaMutation.entity.key, replicaMutation]),
+      mutations.map((replicaMutation) => [replicaMutation.entity.key, replicaMutation]),
     );
     const entityByKey = new Map<string, { key: string; entity: ReplicaEntity; revision: number }>();
     for (const { entity } of known) {
       if (entity) entityByKey.set(entity.key, entity);
     }
     const referencedKeys = new Set<string>();
-    for (let index = 0; index < args.mutations.length; index += 1) {
-      const replicaMutation = args.mutations[index];
-      if (known[index]?.receipt || !replicaMutation || replicaMutation.entity.value === null)
-        continue;
+    for (let index = 0; index < mutations.length; index += 1) {
+      const replicaMutation = mutations[index]!;
+      if (known[index]!.receipt || replicaMutation.entity.value === null) continue;
       if (replicaMutation.entity.kind === "folder-membership") {
         referencedKeys.add(key(["folder", replicaMutation.entity.folderId]));
         referencedKeys.add(key(["saved-post", replicaMutation.entity.statusId]));
@@ -432,10 +702,9 @@ export const push = convexMutation({
       if (entity) entityByKey.set(entity.key, entity);
     }
 
-    for (let index = 0; index < args.mutations.length; index += 1) {
-      const replicaMutation = args.mutations[index];
-      if (known[index]?.receipt || !replicaMutation || replicaMutation.entity.value === null)
-        continue;
+    for (let index = 0; index < mutations.length; index += 1) {
+      const replicaMutation = mutations[index]!;
+      if (known[index]!.receipt || replicaMutation.entity.value === null) continue;
       const assertLiveReference = (entityKey: string, label: string): void => {
         const proposed = mutationByKey.get(entityKey);
         const existing = entityByKey.get(entityKey);
@@ -467,10 +736,10 @@ export const push = convexMutation({
       }
     }
 
-    for (let index = 0; index < args.mutations.length; index += 1) {
-      const replicaMutation = args.mutations[index];
-      const prior = known[index];
-      if (!replicaMutation || prior?.receipt || !prior?.entity) continue;
+    for (let index = 0; index < mutations.length; index += 1) {
+      const replicaMutation = mutations[index]!;
+      const prior = known[index]!;
+      if (prior.receipt || !prior.entity) continue;
       if (replicaMutation.baseRevision > prior.entity.revision) {
         throw new Error("Replica data rejected: baseRevision is ahead of the entity revision");
       }
@@ -478,14 +747,12 @@ export const push = convexMutation({
     const atomicGroupSizes = new Map<string, number>();
     const atomicGroupReceiptCounts = new Map<string, number>();
     const atomicGroupConflicts = new Set<string>();
-    for (let index = 0; index < args.mutations.length; index += 1) {
-      const replicaMutation = args.mutations[index];
-      const prior = known[index];
-      if (!replicaMutation || !prior || replicaMutation.atomicGroupId === undefined) continue;
+    for (let index = 0; index < mutations.length; index += 1) {
+      const replicaMutation = mutations[index]!;
+      const prior = known[index]!;
+      if (replicaMutation.atomicGroupId === undefined) continue;
       const groupId = replicaMutation.atomicGroupId;
-      const groupSize = replicaMutation.atomicGroupSize;
-      if (groupSize === undefined)
-        throw new Error("Replica data rejected: missing atomic group size");
+      const groupSize = replicaMutation.atomicGroupSize as number;
       atomicGroupSizes.set(groupId, groupSize);
       if (prior.receipt) {
         atomicGroupReceiptCounts.set(groupId, (atomicGroupReceiptCounts.get(groupId) ?? 0) + 1);
@@ -493,7 +760,7 @@ export const push = convexMutation({
       }
       if (
         replicaMutation.baseRevision !== (prior.entity?.revision ?? 0) ||
-        (prior.entity !== null && prior.entity !== undefined && isTombstoned(prior.entity.entity))
+        (prior.entity !== null && isTombstoned(prior.entity.entity))
       ) {
         atomicGroupConflicts.add(groupId);
       }
@@ -509,22 +776,28 @@ export const push = convexMutation({
       .unique();
     let nextRevision = cursor?.revision ?? 0;
     const results: Array<{
-      operationId: string;
       status: "accepted" | "conflict";
       revision: number;
+      unchanged?: true;
     }> = [];
 
-    for (let index = 0; index < args.mutations.length; index += 1) {
-      const replicaMutation = args.mutations[index];
-      const prior = known[index];
-      if (!replicaMutation || !prior) {
-        throw new Error("Replica data rejected: missing preflight state");
-      }
+    for (let index = 0; index < mutations.length; index += 1) {
+      const replicaMutation = mutations[index]!;
+      const prior = known[index]!;
       if (prior.receipt) {
+        let unchanged = false;
+        if (prior.receipt.status === "accepted") {
+          const receiptRevision = prior.receipt.revision;
+          const change = await ctx.db
+            .query("folderReplicaChanges")
+            .withIndex("by_revision", (q) => q.eq("revision", receiptRevision))
+            .unique();
+          unchanged = change!.operationId !== replicaMutation.operationId;
+        }
         results.push({
-          operationId: replicaMutation.operationId,
           status: prior.receipt.status,
           revision: prior.receipt.revision,
+          ...(unchanged ? { unchanged: true as const } : {}),
         });
         continue;
       }
@@ -541,7 +814,6 @@ export const push = convexMutation({
           atomicGroupSize: replicaMutation.atomicGroupSize,
         });
         results.push({
-          operationId: replicaMutation.operationId,
           status: "conflict",
           revision,
         });
@@ -598,6 +870,7 @@ export const push = convexMutation({
 
       const entityChanged =
         !existing || JSON.stringify(existing.entity) !== JSON.stringify(acceptedEntity);
+      let unchanged = false;
       if (status === "accepted" && (entityChanged || replicaMutation.atomicGroupId !== undefined)) {
         nextRevision += 1;
         revision = nextRevision;
@@ -625,8 +898,8 @@ export const push = convexMutation({
             : {}),
           entity: acceptedEntity,
         });
-      } else if (status === "conflict") {
-        revision = existing?.revision ?? 0;
+      } else if (status === "accepted") {
+        unchanged = true;
       }
 
       await ctx.db.insert("folderReplicaReceipts", {
@@ -641,9 +914,9 @@ export const push = convexMutation({
           : {}),
       });
       results.push({
-        operationId: replicaMutation.operationId,
         status,
         revision,
+        ...(unchanged ? { unchanged: true as const } : {}),
       });
     }
 
@@ -667,7 +940,7 @@ export const pull = query({
     limit: v.number(),
   },
   returns: v.object({
-    changes: v.array(replicaChangeValidator),
+    changes: v.array(wirePullChangeValidator),
     cursor: v.number(),
     done: v.boolean(),
   }),
@@ -691,11 +964,12 @@ export const pull = query({
       .query("folderReplicaChanges")
       .withIndex("by_revision", (q) => q.gt("revision", args.cursor))
       .take(args.limit + 1);
-    let page = rows.slice(0, args.limit);
+    const page = rows.slice(0, args.limit);
     let done = rows.length <= args.limit;
     const boundaryGroupId = page.at(-1)?.atomicGroupId;
-    if (boundaryGroupId !== undefined && rows[args.limit]?.atomicGroupId === boundaryGroupId) {
-      const groupSize = page.at(-1)?.atomicGroupSize;
+    const lookahead = rows[args.limit];
+    if (boundaryGroupId !== undefined && lookahead?.atomicGroupId === boundaryGroupId) {
+      const groupSize = page[page.length - 1]!.atomicGroupSize;
       if (
         groupSize === undefined ||
         !Number.isSafeInteger(groupSize) ||
@@ -706,11 +980,9 @@ export const pull = query({
       }
       let delivered = 0;
       for (let index = page.length - 1; index >= 0; index -= 1) {
-        if (page[index]?.atomicGroupId !== boundaryGroupId) break;
+        if (page[index]!.atomicGroupId !== boundaryGroupId) break;
         delivered += 1;
       }
-      const lookahead = rows[args.limit];
-      if (!lookahead) throw new Error("Replica change stream atomic group is incomplete");
       if (lookahead.atomicGroupSize !== groupSize) {
         throw new Error("Replica change stream atomic group size is inconsistent");
       }
@@ -720,7 +992,7 @@ export const pull = query({
         throw new Error("Replica change stream atomic group exceeds its declared size");
       }
       while (delivered < groupSize) {
-        const after = page.at(-1)?.revision ?? args.cursor;
+        const after = page[page.length - 1]!.revision;
         const next = await ctx.db
           .query("folderReplicaChanges")
           .withIndex("by_revision", (q) => q.gt("revision", after))
@@ -731,22 +1003,48 @@ export const pull = query({
         page.push(next);
         delivered += 1;
       }
-      done = (page.at(-1)?.revision ?? args.cursor) === (current?.revision ?? 0);
+      done = page[page.length - 1]!.revision === current!.revision;
     }
+
+    const lastScannedRevision = page.at(-1)?.revision ?? args.cursor;
+    const keysToCheck = new Set<string>();
+    for (const row of page) {
+      if (row.atomicGroupId === undefined) keysToCheck.add(row.entity.key);
+    }
+    const latestRevisions = new Map<string, number>();
+    if (keysToCheck.size > 0) {
+      const latestEntities = await Promise.all(
+        [...keysToCheck].map((entityKey) =>
+          ctx.db
+            .query("folderReplicaEntities")
+            .withIndex("by_key", (q) => q.eq("key", entityKey))
+            .unique(),
+        ),
+      );
+      for (const latest of latestEntities) {
+        if (latest) latestRevisions.set(latest.key, latest.revision);
+      }
+    }
+    const compacted = page.filter((row) => {
+      if (row.atomicGroupId !== undefined) return true;
+      const latestRevision = latestRevisions.get(row.entity.key);
+      return latestRevision === undefined || row.revision >= latestRevision;
+    });
+
     return {
-      changes: page.map((row) => ({
+      changes: compacted.map((row) => ({
         operationId: row.operationId,
-        baseRevision: row.baseRevision,
+        ...(row.baseRevision !== 0 ? { baseRevision: row.baseRevision } : {}),
         ...(row.atomicGroupId !== undefined
           ? {
               atomicGroupId: row.atomicGroupId,
               atomicGroupSize: row.atomicGroupSize,
             }
           : {}),
-        entity: row.entity,
+        entity: encodeWirePullEntity(row.entity),
         revision: row.revision,
       })),
-      cursor: page.at(-1)?.revision ?? args.cursor,
+      cursor: lastScannedRevision,
       done,
     };
   },

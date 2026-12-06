@@ -720,18 +720,9 @@ describe("reconcileAuthor", () => {
       deviceKey: DEVICE_KEY,
       memberIdentity: "user:alice",
     });
-    expect(containing).toContainEqual({
-      listId: "L1",
-      ownerUserId: owner.userId,
-      present: true,
-      lastSeenAt: T0,
-    });
-    expect(containing).toContainEqual({
-      listId: "L2",
-      ownerUserId: owner.userId,
-      present: true,
-      lastSeenAt: T0,
-    });
+    expect(containing).toHaveLength(1);
+    expect(containing[0]).toMatchObject({ present: true, lastSeenAt: T0 });
+    expect(containing[0]?.listIds.toSorted()).toEqual(["L1", "L2"]);
   });
 });
 
@@ -850,9 +841,7 @@ describe("replaceCatalog", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:member-L2",
       }),
-    ).resolves.toEqual([
-      { listId: "L2", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-    ]);
+    ).resolves.toEqual([{ present: true, lastSeenAt: T0, listIds: ["L2"] }]);
     expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(2);
   });
 
@@ -902,9 +891,7 @@ describe("replaceCatalog", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:bob",
       }),
-    ).resolves.toEqual([
-      { listId: "L2", ownerUserId: otherOwner.userId, present: true, lastSeenAt: T0 },
-    ]);
+    ).resolves.toEqual([{ present: true, lastSeenAt: T0, listIds: ["L2"] }]);
   });
 
   test("keeps retained snapshots inert until their List returns", async () => {
@@ -979,9 +966,7 @@ describe("replaceCatalog", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:alice",
       }),
-    ).resolves.toEqual([
-      { listId: list.listId, ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-    ]);
+    ).resolves.toEqual([{ present: true, lastSeenAt: T0, listIds: [list.listId] }]);
   });
 
   test("ignores an older complete answer that arrives after a newer one", async () => {
@@ -1003,7 +988,7 @@ describe("replaceCatalog", () => {
     expect(catalog).toEqual<unknown>([
       {
         owner,
-        lists: [{ listId: "L2", name: "Newer", lastReconciledAt: T0 }],
+        lists: [{ listId: "L2", name: "Newer" }],
         lastReconciledAt: T0 + 2,
       },
     ]);
@@ -1030,7 +1015,7 @@ describe("replaceCatalog", () => {
     expect(catalog).toEqual<unknown>([
       {
         owner,
-        lists: [{ listId: "L2", name: "Last", lastReconciledAt: T0 }],
+        lists: [{ listId: "L2", name: "Last" }],
         lastReconciledAt: T0,
       },
     ]);
@@ -1091,7 +1076,7 @@ describe("replaceCatalog", () => {
     });
     expect(
       (await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY }))[0]?.lists,
-    ).toEqual<unknown>([{ listId: "L1", name: "Stale", lastReconciledAt: T0 }]);
+    ).toEqual<unknown>([{ listId: "L1", name: "Stale" }]);
     expect(await t.run((ctx) => ctx.db.query("events").collect())).toHaveLength(2);
   });
 });
@@ -1208,9 +1193,7 @@ describe("causal membership observations", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:alice",
       }),
-    ).resolves.toEqual([
-      { listId: "L1", ownerUserId: owner.userId, present: false, lastSeenAt: T0 + 5 },
-    ]);
+    ).resolves.toEqual([{ present: false, lastSeenAt: T0 + 5, listIds: ["L1"] }]);
     const events = await t.run((ctx) => ctx.db.query("events").collect());
     expect(events.map((event) => event.observedAt)).toEqual([T0 + 3, T0 + 5]);
   });
@@ -1357,7 +1340,6 @@ describe("causal membership observations", () => {
             listId: "L1",
             name: "Catalog name",
             memberCount: 7,
-            lastReconciledAt: T0,
           },
         ],
         lastReconciledAt: T0 + 1,
@@ -1621,7 +1603,7 @@ describe("listsContaining", () => {
       memberIdentity: "user:alice",
     });
 
-    expect(out).toEqual([{ listId: "L1", ownerUserId: "100", present: true, lastSeenAt: T0 }]);
+    expect(out).toEqual([{ present: true, lastSeenAt: T0, listIds: ["L1"] }]);
   });
 
   test("skips snapshot rows whose List is unknown (join miss)", async () => {
@@ -1689,9 +1671,7 @@ describe("listsContaining", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:alice",
       }),
-    ).resolves.toEqual([
-      { listId: "L1", ownerUserId: owner.userId, present: true, lastSeenAt: T0 },
-    ]);
+    ).resolves.toEqual([{ present: true, lastSeenAt: T0, listIds: ["L1"] }]);
   });
 
   test("falls back to lastSeenAt for a legacy snapshot with no observedAt", async () => {
@@ -1723,9 +1703,7 @@ describe("listsContaining", () => {
         deviceKey: DEVICE_KEY,
         memberIdentity: "user:alice",
       }),
-    ).resolves.toEqual([
-      { listId: "L1", ownerUserId: owner.userId, present: true, lastSeenAt: T0 + 5 },
-    ]);
+    ).resolves.toEqual([{ present: true, lastSeenAt: T0 + 5, listIds: ["L1"] }]);
   });
 
   test("does not trust a legacy handle-keyed snapshot", async () => {
@@ -1746,6 +1724,52 @@ describe("listsContaining", () => {
       memberIdentity: "user:7",
     });
     expect(out).toEqual([]);
+  });
+
+  test("groups matching presence and timestamp rows and separates distinct buckets", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.membership.replaceCatalog, {
+      deviceKey: DEVICE_KEY,
+      owner,
+      observedAt: T0,
+      lists: [
+        { listId: "L1", name: "One" },
+        { listId: "L2", name: "Two" },
+        { listId: "L3", name: "Three" },
+      ],
+    });
+    await t.mutation(api.membership.reconcileAuthor, {
+      deviceKey: DEVICE_KEY,
+      owner,
+      screenName: "alice",
+      memberIdentity: "user:alice",
+      observedAt: T0,
+      listIds: ["L1", "L2"],
+    });
+    await t.mutation(api.membership.recordAssign, {
+      deviceKey: DEVICE_KEY,
+      owner,
+      list: { listId: "L3", name: "Three" },
+      results: [
+        {
+          memberScreenName: "alice",
+          memberIdentity: "user:alice",
+          action: "add",
+          outcome: "added",
+          evidence: "server-response",
+          observedAt: T0 + 10,
+        },
+      ],
+    });
+
+    const out = await t.query(api.membership.listsContaining, {
+      deviceKey: DEVICE_KEY,
+      memberIdentity: "user:alice",
+    });
+    expect(out).toEqual([
+      { present: true, lastSeenAt: T0, listIds: ["L1", "L2"] },
+      { present: true, lastSeenAt: T0 + 10, listIds: ["L3"] },
+    ]);
   });
 });
 
@@ -1778,7 +1802,83 @@ describe("catalog", () => {
 
     const operatorGroup = out.find((g) => g.owner.userId === "100");
     expect(operatorGroup?.owner.screenName).toBe("operator");
-    expect(operatorGroup?.lists[0]).toMatchObject({ lastReconciledAt: T0 });
+    expect(operatorGroup?.lastReconciledAt).toBe(T0);
+  });
+
+  test("derives Owner lastReconciledAt from legacy list timestamps when catalogObservedAt is absent", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("accounts", {
+        ...owner,
+        firstSeenAt: T0,
+        lastSeenAt: T0,
+      });
+      await ctx.db.insert("lists", {
+        listId: "L1",
+        name: "One",
+        ownerUserId: owner.userId,
+        lastReconciledAt: T0 + 2,
+      });
+      await ctx.db.insert("lists", {
+        listId: "L2",
+        name: "Two",
+        ownerUserId: owner.userId,
+      });
+      await ctx.db.insert("lists", {
+        listId: "L3",
+        name: "Three",
+        ownerUserId: owner.userId,
+        lastReconciledAt: T0 + 9,
+      });
+    });
+
+    const out = await t.query(api.membership.catalog, { deviceKey: DEVICE_KEY });
+    expect(out[0]?.lastReconciledAt).toBe(T0 + 9);
+  });
+});
+
+describe("recordAssign compact identity", () => {
+  test("reconstructs user identity from memberUserId and treats empty memberIdentity as audit-only", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(api.membership.recordAssign, {
+      deviceKey: DEVICE_KEY,
+      owner,
+      list,
+      results: [
+        {
+          memberScreenName: "alice",
+          memberUserId: "42",
+          action: "add",
+          outcome: "added",
+          evidence: "server-response",
+          observedAt: T0,
+        },
+        {
+          memberScreenName: "bob",
+          memberUserId: "99",
+          memberIdentity: "",
+          action: "add",
+          outcome: "added",
+          evidence: "server-response",
+          observedAt: T0,
+        },
+      ],
+    });
+
+    const members = await t.run((ctx) => ctx.db.query("members").collect());
+    expect(members).toHaveLength(1);
+    expect(members[0]).toMatchObject({
+      memberUserId: "42",
+      memberIdentity: "user:42",
+      present: true,
+    });
+    const events = await t.run((ctx) => ctx.db.query("events").collect());
+    expect(events.find((event) => event.memberScreenName === "alice")?.memberIdentity).toBe(
+      "user:42",
+    );
+    expect(
+      events.find((event) => event.memberScreenName === "bob")?.memberIdentity,
+    ).toBeUndefined();
   });
 });
 

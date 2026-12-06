@@ -8,18 +8,20 @@ import {
   boundedReplicaCalls,
   ConvexFolderReplica,
   type ConvexReplicaCalls,
+  type ConvexWirePullResponse,
+  type ConvexWirePushResponse,
 } from "./convex-replica";
-import type { CollectionReplicaRemote, ReplicaPullResponse, ReplicaPushResponse } from "./replica";
+import type { CollectionReplicaRemote } from "./replica";
 
 type Assignable<Source, Target> = Source extends Target ? true : false;
 
 const ASSERT_PUSH: Assignable<
   FunctionReturnType<typeof api.folderReplica.push>,
-  ReplicaPushResponse
+  ConvexWirePushResponse
 > = true;
 const ASSERT_PULL: Assignable<
   FunctionReturnType<typeof api.folderReplica.pull>,
-  ReplicaPullResponse
+  ConvexWirePullResponse
 > = true;
 void ASSERT_PUSH;
 void ASSERT_PULL;

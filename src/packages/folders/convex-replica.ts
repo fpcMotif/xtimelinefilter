@@ -21,6 +21,73 @@ export interface ConvexReplicaApiRefs {
   pull: unknown;
 }
 
+export interface ConvexWirePushResult {
+  status: "accepted" | "conflict";
+  revision: number;
+  unchanged?: true;
+}
+
+export interface ConvexWirePushResponse {
+  results: ConvexWirePushResult[];
+}
+
+export type ConvexWirePullEntity =
+  | {
+      kind: "folder";
+      folderId: string;
+      value: {
+        name: string;
+        sortIndex: number;
+        createdAt: number;
+        updatedAt?: number;
+        deletedAt?: number;
+      } | null;
+    }
+  | {
+      kind: "saved-post";
+      statusId: string;
+      value: {
+        permalink?: string;
+        author?: { screenName: string; userId?: string };
+        text?: string;
+        media?: Array<{ kind: "photo" | "video"; url?: string }>;
+        postedAt?: string;
+        capturedAt: number;
+        note?: string;
+        tags?: string[];
+      } | null;
+    }
+  | {
+      kind: "folder-membership";
+      folderId: string;
+      statusId: string;
+      value: { addedAt: number } | null;
+    }
+  | {
+      kind: "bookmark-evidence";
+      statusId: string;
+      xAccountId: string;
+      value: {
+        outcome: "confirmed" | "failed" | "skipped";
+        observedAt: number;
+      } | null;
+    };
+
+export interface ConvexWirePullChange {
+  operationId: string;
+  baseRevision?: number;
+  entity: ConvexWirePullEntity;
+  atomicGroupId?: string;
+  atomicGroupSize?: number;
+  revision: number;
+}
+
+export interface ConvexWirePullResponse {
+  changes: ConvexWirePullChange[];
+  cursor: number;
+  done: boolean;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -46,10 +113,6 @@ function isIdentifier(value: unknown): value is string {
 
 function isRevision(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function nullableString(value: unknown): value is string | null {
-  return value === null || typeof value === "string";
 }
 
 function author(value: unknown): SavedPost["author"] | undefined {
@@ -85,64 +148,70 @@ function media(value: unknown): SavedPost["media"] | undefined {
   return parsed;
 }
 
-function folder(value: unknown): Folder | null | undefined {
+function folder(value: unknown, folderId: string): Folder | null | undefined {
   if (value === null) return null;
   if (
     !record(value) ||
-    !hasExactKeys(value, [
-      "folderId",
-      "name",
-      "sortIndex",
-      "createdAt",
-      "updatedAt",
-      "deletedAt",
-    ]) ||
-    !isIdentifier(value.folderId) ||
+    !hasExactKeys(value, ["name", "sortIndex", "createdAt"], ["updatedAt", "deletedAt"]) ||
     !isString(value.name) ||
     !isRevision(value.sortIndex) ||
     !isRevision(value.createdAt) ||
-    !isRevision(value.updatedAt) ||
-    !(value.deletedAt === null || isRevision(value.deletedAt))
+    (Object.hasOwn(value, "updatedAt") && !isRevision(value.updatedAt)) ||
+    (Object.hasOwn(value, "deletedAt") && !isRevision(value.deletedAt))
   ) {
     return undefined;
   }
   return {
-    folderId: value.folderId,
+    folderId,
     name: value.name,
     sortIndex: value.sortIndex,
     createdAt: value.createdAt,
-    updatedAt: value.updatedAt,
-    deletedAt: value.deletedAt,
+    updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : value.createdAt,
+    deletedAt: typeof value.deletedAt === "number" ? value.deletedAt : null,
   };
 }
 
-function savedPost(value: unknown): SavedPost | null | undefined {
+function savedPost(value: unknown, statusId: string): SavedPost | null | undefined {
   if (value === null) return null;
   if (
     !record(value) ||
     !hasExactKeys(
       value,
-      ["statusId", "permalink", "media", "capturedAt", "note", "tags"],
-      ["author", "text", "postedAt"],
+      ["capturedAt"],
+      ["permalink", "author", "text", "media", "postedAt", "note", "tags"],
     ) ||
-    !isIdentifier(value.statusId) ||
-    !nullableString(value.permalink) ||
-    !isRevision(value.capturedAt) ||
-    !isString(value.note) ||
-    !Array.isArray(value.tags) ||
-    !value.tags.every(isString)
+    !isRevision(value.capturedAt)
   ) {
     return undefined;
   }
-  const parsedMedia = media(value.media);
-  if (parsedMedia === undefined) return undefined;
+  let parsedPermalink: string | null = null;
+  if (Object.hasOwn(value, "permalink")) {
+    if (!isString(value.permalink)) return undefined;
+    parsedPermalink = value.permalink;
+  }
+  let parsedMedia: SavedPost["media"] = [];
+  if (Object.hasOwn(value, "media")) {
+    const validatedMedia = media(value.media);
+    if (validatedMedia === undefined) return undefined;
+    parsedMedia = validatedMedia;
+  }
+  let parsedNote = "";
+  if (Object.hasOwn(value, "note")) {
+    if (!isString(value.note)) return undefined;
+    parsedNote = value.note;
+  }
+  let parsedTags: string[] = [];
+  if (Object.hasOwn(value, "tags")) {
+    if (!Array.isArray(value.tags) || !value.tags.every(isString)) return undefined;
+    parsedTags = [...value.tags];
+  }
   const parsed: SavedPost = {
-    statusId: value.statusId,
-    permalink: value.permalink,
+    statusId,
+    permalink: parsedPermalink,
     media: parsedMedia,
     capturedAt: value.capturedAt,
-    note: value.note,
-    tags: [...value.tags],
+    note: parsedNote,
+    tags: parsedTags,
   };
   if (Object.hasOwn(value, "author")) {
     const parsedAuthor = author(value.author);
@@ -160,103 +229,86 @@ function savedPost(value: unknown): SavedPost | null | undefined {
   return parsed;
 }
 
-function membership(value: unknown): FolderMembership | null | undefined {
+function membership(
+  value: unknown,
+  folderId: string,
+  statusId: string,
+): FolderMembership | null | undefined {
   if (value === null) return null;
-  if (
-    !record(value) ||
-    !hasExactKeys(value, ["folderId", "statusId", "addedAt"]) ||
-    !isIdentifier(value.folderId) ||
-    !isIdentifier(value.statusId) ||
-    !isRevision(value.addedAt)
-  ) {
+  if (!record(value) || !hasExactKeys(value, ["addedAt"]) || !isRevision(value.addedAt)) {
     return undefined;
   }
   return {
-    folderId: value.folderId,
-    statusId: value.statusId,
+    folderId,
+    statusId,
     addedAt: value.addedAt,
   };
 }
 
-function evidence(value: unknown): BookmarkEvidence | null | undefined {
+function evidence(
+  value: unknown,
+  statusId: string,
+  xAccountId: string,
+): BookmarkEvidence | null | undefined {
   if (value === null) return null;
   if (
     !record(value) ||
-    !hasExactKeys(value, ["statusId", "xAccountId", "outcome", "observedAt"]) ||
-    !isIdentifier(value.statusId) ||
-    !isIdentifier(value.xAccountId) ||
+    !hasExactKeys(value, ["outcome", "observedAt"]) ||
     (value.outcome !== "confirmed" && value.outcome !== "failed" && value.outcome !== "skipped") ||
     !isRevision(value.observedAt)
   ) {
     return undefined;
   }
   return {
-    statusId: value.statusId,
-    xAccountId: value.xAccountId,
+    statusId,
+    xAccountId,
     outcome: value.outcome,
     observedAt: value.observedAt,
   };
 }
 
 function replicaEntity(value: unknown): ReplicaEntity | undefined {
-  if (!record(value) || !isString(value.kind) || !isIdentifier(value.key)) return undefined;
+  if (!record(value) || !isString(value.kind)) return undefined;
   switch (value.kind) {
     case "folder": {
-      if (
-        !hasExactKeys(value, ["kind", "key", "folderId", "value"]) ||
-        !isIdentifier(value.folderId) ||
-        value.key !== JSON.stringify(["folder", value.folderId])
-      ) {
+      if (!hasExactKeys(value, ["kind", "folderId", "value"]) || !isIdentifier(value.folderId)) {
         return undefined;
       }
-      const parsed = folder(value.value);
-      if (parsed === undefined || (parsed !== null && parsed.folderId !== value.folderId))
-        return undefined;
+      const parsed = folder(value.value, value.folderId);
+      if (parsed === undefined) return undefined;
       return {
         kind: "folder",
-        key: value.key,
+        key: JSON.stringify(["folder", value.folderId]),
         folderId: value.folderId,
         value: parsed,
       };
     }
     case "saved-post": {
-      if (
-        !hasExactKeys(value, ["kind", "key", "statusId", "value"]) ||
-        !isIdentifier(value.statusId) ||
-        value.key !== JSON.stringify(["saved-post", value.statusId])
-      ) {
+      if (!hasExactKeys(value, ["kind", "statusId", "value"]) || !isIdentifier(value.statusId)) {
         return undefined;
       }
-      const parsed = savedPost(value.value);
-      if (parsed === undefined || (parsed !== null && parsed.statusId !== value.statusId))
-        return undefined;
+      const parsed = savedPost(value.value, value.statusId);
+      if (parsed === undefined) return undefined;
       return {
         kind: "saved-post",
-        key: value.key,
+        key: JSON.stringify(["saved-post", value.statusId]),
         statusId: value.statusId,
         value: parsed,
       };
     }
     case "folder-membership": {
       if (
-        !hasExactKeys(value, ["kind", "key", "folderId", "statusId", "value"]) ||
+        !hasExactKeys(value, ["kind", "folderId", "statusId", "value"]) ||
         !isIdentifier(value.folderId) ||
-        !isIdentifier(value.statusId) ||
-        value.key !== JSON.stringify(["folder-membership", value.folderId, value.statusId])
+        !isIdentifier(value.statusId)
       ) {
         return undefined;
       }
-      const parsed = membership(value.value);
-      if (
-        parsed === undefined ||
-        (parsed !== null &&
-          (parsed.folderId !== value.folderId || parsed.statusId !== value.statusId))
-      ) {
-        return undefined;
-      }
+      const parsed = membership(value.value, value.folderId, value.statusId);
+      if (parsed === undefined) return undefined;
       return {
         kind: "folder-membership",
-        key: value.key,
+        key: JSON.stringify(["folder-membership", value.folderId, value.statusId]),
         folderId: value.folderId,
         statusId: value.statusId,
         value: parsed,
@@ -264,24 +316,17 @@ function replicaEntity(value: unknown): ReplicaEntity | undefined {
     }
     case "bookmark-evidence": {
       if (
-        !hasExactKeys(value, ["kind", "key", "statusId", "xAccountId", "value"]) ||
+        !hasExactKeys(value, ["kind", "statusId", "xAccountId", "value"]) ||
         !isIdentifier(value.statusId) ||
-        !isIdentifier(value.xAccountId) ||
-        value.key !== JSON.stringify(["bookmark-evidence", value.statusId, value.xAccountId])
+        !isIdentifier(value.xAccountId)
       ) {
         return undefined;
       }
-      const parsed = evidence(value.value);
-      if (
-        parsed === undefined ||
-        (parsed !== null &&
-          (parsed.statusId !== value.statusId || parsed.xAccountId !== value.xAccountId))
-      ) {
-        return undefined;
-      }
+      const parsed = evidence(value.value, value.statusId, value.xAccountId);
+      if (parsed === undefined) return undefined;
       return {
         kind: "bookmark-evidence",
-        key: value.key,
+        key: JSON.stringify(["bookmark-evidence", value.statusId, value.xAccountId]),
         statusId: value.statusId,
         xAccountId: value.xAccountId,
         value: parsed,
@@ -319,11 +364,11 @@ function replicaChange(value: unknown): ReplicaChange | undefined {
     !record(value) ||
     !hasExactKeys(
       value,
-      ["operationId", "baseRevision", "entity", "revision"],
-      ["atomicGroupId", "atomicGroupSize"],
+      ["operationId", "entity", "revision"],
+      ["baseRevision", "atomicGroupId", "atomicGroupSize"],
     ) ||
     !isIdentifier(value.operationId) ||
-    !isRevision(value.baseRevision) ||
+    (Object.hasOwn(value, "baseRevision") && !isRevision(value.baseRevision)) ||
     !isRevision(value.revision) ||
     value.revision === 0
   ) {
@@ -334,35 +379,116 @@ function replicaChange(value: unknown): ReplicaChange | undefined {
   if (entity === undefined || group === undefined) return undefined;
   return {
     operationId: value.operationId,
-    baseRevision: value.baseRevision,
+    baseRevision: typeof value.baseRevision === "number" ? value.baseRevision : 0,
     entity,
     revision: value.revision,
     ...group,
   };
 }
 
-function pushResult(value: unknown): ReplicaPushResponse {
-  if (!record(value) || !hasExactKeys(value, ["results"]) || !Array.isArray(value.results)) {
+function pushResult(value: unknown, mutations: readonly ReplicaMutation[]): ReplicaPushResponse {
+  if (
+    !record(value) ||
+    !hasExactKeys(value, ["results"]) ||
+    !Array.isArray(value.results) ||
+    value.results.length !== mutations.length
+  ) {
     throw new Error("Invalid Convex Folder replica push response.");
   }
   const results: ReplicaPushResult[] = [];
-  for (const result of value.results) {
+  for (let index = 0; index < value.results.length; index += 1) {
+    const result = value.results[index];
     if (
       !record(result) ||
-      !hasExactKeys(result, ["operationId", "status", "revision"]) ||
-      !isString(result.operationId) ||
+      !hasExactKeys(result, ["status", "revision"], ["unchanged"]) ||
       (result.status !== "accepted" && result.status !== "conflict") ||
-      !isRevision(result.revision)
+      !isRevision(result.revision) ||
+      (Object.hasOwn(result, "unchanged") && result.unchanged !== true)
     ) {
       throw new Error("Invalid Convex Folder replica push response.");
     }
     results.push({
-      operationId: result.operationId,
+      operationId: mutations[index]!.operationId,
       status: result.status,
       revision: result.revision,
+      ...(result.unchanged === true ? { unchanged: true } : {}),
     });
   }
   return { results };
+}
+
+function encodeEntity(entity: ReplicaEntity): Record<string, unknown> {
+  switch (entity.kind) {
+    case "folder":
+      return {
+        kind: "folder",
+        folderId: entity.folderId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                name: entity.value.name,
+                sortIndex: entity.value.sortIndex,
+                createdAt: entity.value.createdAt,
+                ...(entity.value.updatedAt !== entity.value.createdAt
+                  ? { updatedAt: entity.value.updatedAt }
+                  : {}),
+                ...(entity.value.deletedAt !== null ? { deletedAt: entity.value.deletedAt } : {}),
+              },
+      };
+    case "saved-post":
+      return {
+        kind: "saved-post",
+        statusId: entity.statusId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                ...(entity.value.permalink !== null ? { permalink: entity.value.permalink } : {}),
+                ...(entity.value.author !== undefined ? { author: entity.value.author } : {}),
+                ...(entity.value.text !== undefined ? { text: entity.value.text } : {}),
+                ...(entity.value.media.length > 0 ? { media: entity.value.media } : {}),
+                ...(entity.value.postedAt !== undefined ? { postedAt: entity.value.postedAt } : {}),
+                capturedAt: entity.value.capturedAt,
+                ...(entity.value.note !== "" ? { note: entity.value.note } : {}),
+                ...(entity.value.tags.length > 0 ? { tags: entity.value.tags } : {}),
+              },
+      };
+    case "folder-membership":
+      return {
+        kind: "folder-membership",
+        folderId: entity.folderId,
+        statusId: entity.statusId,
+        value: entity.value === null ? null : { addedAt: entity.value.addedAt },
+      };
+    case "bookmark-evidence":
+      return {
+        kind: "bookmark-evidence",
+        statusId: entity.statusId,
+        xAccountId: entity.xAccountId,
+        value:
+          entity.value === null
+            ? null
+            : {
+                outcome: entity.value.outcome,
+                observedAt: entity.value.observedAt,
+              },
+      };
+  }
+}
+
+function encodeMutation(mutation: ReplicaMutation): Record<string, unknown> {
+  return {
+    operationId: mutation.operationId,
+    ...(mutation.baseRevision !== 0 ? { baseRevision: mutation.baseRevision } : {}),
+    ...(mutation.atomicGroupId !== undefined
+      ? {
+          atomicGroupId: mutation.atomicGroupId,
+          atomicGroupSize: mutation.atomicGroupSize,
+        }
+      : {}),
+    entity: encodeEntity(mutation.entity),
+  };
 }
 
 function pullResult(value: unknown): ReplicaPullResponse {
@@ -431,8 +557,9 @@ export class ConvexFolderReplica implements CollectionReplicaRemote {
     return pushResult(
       await this.calls.mutation(this.api.push, {
         deviceKey: this.deviceKey,
-        mutations,
+        mutations: mutations.map(encodeMutation),
       }),
+      mutations,
     );
   }
 

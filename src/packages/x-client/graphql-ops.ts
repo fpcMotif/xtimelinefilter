@@ -362,6 +362,7 @@ export function createGraphqlCatalogResolver(
   const maxChunks = boundedCount(deps.maxChunkFetches, 6);
   let memo: GraphqlOperationCatalog | null = null;
   let activeScrapes = 0;
+  let pendingResolve: Promise<GraphqlOperationCatalog> | null = null;
 
   const fetchText = async (url: string): Promise<string> => {
     const res = await deps.fetch(url, { credentials: "include" });
@@ -439,7 +440,7 @@ export function createGraphqlCatalogResolver(
   const scrape = async (): Promise<GraphqlOperationCatalog> => {
     const html = await fetchText(homeUrl);
     const metadata: ParsedMetadata["descriptors"] = {};
-    for (const url of [...entryBundleUrls(html), ...candidateChunkUrls(html)]) {
+    for (const url of new Set([...entryBundleUrls(html), ...candidateChunkUrls(html)])) {
       const parsed = operationMetadata(await fetchText(url));
       if (parsed.invalid) throw new Error("GraphQL catalog has an invalid operation descriptor");
       for (const op of GRAPHQL_OPERATION_NAMES) {
@@ -472,19 +473,34 @@ export function createGraphqlCatalogResolver(
     }
   };
   return {
-    async resolve() {
-      if (memo) return memo;
-      try {
-        const cached = await deps.cache.read();
-        const age = cached ? now() - cached.fetchedAt : null;
-        if (cached && typeof age === "number" && Number.isFinite(age) && age >= 0 && age < ttl) {
-          const compatible = compatibleCachedCatalog(cached.catalog);
-          if (compatible) return (memo ??= compatible);
+    resolve() {
+      if (memo) return Promise.resolve(memo);
+      if (pendingResolve) return pendingResolve;
+      const run = (async () => {
+        try {
+          try {
+            const cached = await deps.cache.read();
+            const age = cached ? now() - cached.fetchedAt : null;
+            if (
+              cached &&
+              typeof age === "number" &&
+              Number.isFinite(age) &&
+              age >= 0 &&
+              age < ttl
+            ) {
+              const compatible = compatibleCachedCatalog(cached.catalog);
+              if (compatible) return (memo ??= compatible);
+            }
+          } catch {
+            // Broken storage is an empty cache.
+          }
+          return await scrapeAndStore();
+        } finally {
+          pendingResolve = null;
         }
-      } catch {
-        // Broken storage is an empty cache.
-      }
-      return scrapeAndStore();
+      })();
+      pendingResolve = run;
+      return run;
     },
     refresh: scrapeAndStore,
   };

@@ -4,8 +4,10 @@ import {
   applyFilterCommand,
   bindingKey,
   defaultFilterState,
+  encodeFilterState,
   normalizeFilterState,
   normalizeLangs,
+  sameFilterState,
   selectionChanged,
   type FilterCommand,
 } from "@/core/filter-domain";
@@ -18,7 +20,6 @@ import type {
   LinkRule,
 } from "@/core/filter-types";
 import { requestFilterCommand, requestFilterRead } from "@/core/protocol";
-import { sameValue } from "@/core/same-value";
 import { syncArea, type StorageLike } from "@/core/storage-areas";
 import { STORAGE_KEYS } from "@/core/storage-keys";
 import { watchStorageKey } from "@/core/storage-sync";
@@ -31,8 +32,6 @@ const KEY = STORAGE_KEYS.filter;
 
 /** How long a tab waits for its last reply's storage echo before it reads authority. */
 export const FILTER_ECHO_GRACE_MS = 1_000;
-
-const sameFilterState = (a: FilterState, b: FilterState): boolean => sameValue(a, b);
 
 export interface FilterStore {
   readonly state: ReadonlySignal<FilterState>;
@@ -109,11 +108,14 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     deps.navLanguages ?? (typeof navigator !== "undefined" ? navigator.languages : []);
   const defaults = defaultFilterState(navLanguages);
   const workerBacked = deps.storage === undefined && hasWorkerTransport();
+  const normalize = (value: unknown): FilterState => normalizeFilterState(value, defaults);
   const raw = workerBacked
     ? undefined
-    : syncedStore<FilterState>(KEY, defaults, deps.storage ?? syncArea());
-  const normalize = (value: unknown): FilterState => normalizeFilterState(value, defaults);
-  const state = signal<FilterState>(normalize(raw?.current() ?? defaults));
+    : syncedStore<FilterState>(KEY, defaults, deps.storage ?? syncArea(), "sync", {
+        encode: (value) => encodeFilterState(value, defaults),
+        decode: normalize,
+      });
+  const state = signal<FilterState>(raw ? raw.current() : defaults);
   const revealed = signal(false);
   let confirmed = state.value;
   let writes = Promise.resolve<unknown>(undefined);
@@ -196,7 +198,7 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
   const stopExternalChanges =
     raw === undefined
       ? watchStorageKey("sync", KEY, ({ newValue }) => adoptWorkerEvent(normalize(newValue)))
-      : raw.onExternalChange((next) => adopt(normalize(next)));
+      : raw.onExternalChange(adopt);
 
   function persistRaw(snapshot: FilterState): void {
     if (raw === undefined) return;
@@ -254,6 +256,7 @@ export function createFilterStore(deps: FilterStoreDeps = {}): FilterStore {
     const before = state.value;
     const optimistic = applyFilterCommand(before, command);
     if (resumesFiltering(command, before, optimistic)) resumeFiltering();
+    if (sameFilterState(before, optimistic)) return;
     state.value = optimistic;
     if (workerBacked) persistWorker(command, optimistic);
     else persistRaw(optimistic);

@@ -30,6 +30,7 @@ function stallingRemote() {
   const pullStarted = deferred();
   const releasePull = deferred();
   let revision = 0;
+  let stalledOnce = false;
   const changes: ReplicaChange[] = [];
   const pushedNames: string[] = [];
   const remote: CollectionReplicaRemote = {
@@ -48,7 +49,8 @@ function stallingRemote() {
       };
     },
     async pull({ cursor }) {
-      if (cursor === 0) {
+      if (!stalledOnce) {
+        stalledOnce = true;
         pullStarted.resolve();
         await releasePull.promise;
       }

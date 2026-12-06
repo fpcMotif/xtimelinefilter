@@ -135,8 +135,8 @@ function normalizePresets(raw: unknown): FilterPreset[] {
         !isBoundedString(preset.id, MAX_FILTER_ID_LENGTH) ||
         seenIds.has(preset.id) ||
         !isBoundedString(preset.name, MAX_FILTER_NAME_LENGTH) ||
-        typeof preset.onlyMyLanguages !== "boolean" ||
-        !isRecord(preset.criteria) ||
+        (preset.onlyMyLanguages !== undefined && typeof preset.onlyMyLanguages !== "boolean") ||
+        (preset.criteria !== undefined && !isRecord(preset.criteria)) ||
         (preset.myLanguages !== undefined && !Array.isArray(preset.myLanguages))
       )
         return [];
@@ -145,7 +145,7 @@ function normalizePresets(raw: unknown): FilterPreset[] {
         id: preset.id,
         name: preset.name,
         criteria: normalizeCriteria(preset.criteria),
-        onlyMyLanguages: preset.onlyMyLanguages,
+        onlyMyLanguages: preset.onlyMyLanguages ?? false,
       };
       if (preset.myLanguages !== undefined)
         next.myLanguages = normalizeLanguages(preset.myLanguages, []);
@@ -194,20 +194,70 @@ export function normalizeFilterState(raw: unknown, defaults: FilterState): Filte
   };
 }
 
+const sameStringList = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((value, index) => value === b[index]);
+
+const sameRecord = (a: Record<string, string>, b: Record<string, string>): boolean => {
+  const entries = Object.entries(a);
+  return (
+    entries.length === Object.keys(b).length && entries.every(([key, value]) => b[key] === value)
+  );
+};
+
+const samePreset = (a: FilterPreset, b: FilterPreset): boolean =>
+  a.id === b.id &&
+  a.name === b.name &&
+  a.onlyMyLanguages === b.onlyMyLanguages &&
+  sameRecord(a.criteria, b.criteria) &&
+  (a.myLanguages === undefined || b.myLanguages === undefined
+    ? a.myLanguages === b.myLanguages
+    : sameStringList(a.myLanguages, b.myLanguages));
+
+function encodePreset(preset: FilterPreset): Record<string, unknown> {
+  const encoded: Record<string, unknown> = {
+    id: preset.id,
+    name: preset.name,
+  };
+  if (Object.keys(preset.criteria).length > 0) encoded.criteria = { ...preset.criteria };
+  if (preset.onlyMyLanguages) encoded.onlyMyLanguages = true;
+  if (preset.myLanguages !== undefined) encoded.myLanguages = [...preset.myLanguages];
+  return encoded;
+}
+
+export function encodeFilterState(
+  state: FilterState,
+  defaults: FilterState,
+): Record<string, unknown> {
+  const encoded: Record<string, unknown> = {};
+  if (state.enabled !== defaults.enabled) encoded.enabled = state.enabled;
+  if (Object.keys(state.criteria).length > 0) encoded.criteria = { ...state.criteria };
+  if (state.onlyMyLanguages !== defaults.onlyMyLanguages)
+    encoded.onlyMyLanguages = state.onlyMyLanguages;
+  if (!sameStringList(state.myLanguages, defaults.myLanguages))
+    encoded.myLanguages = [...state.myLanguages];
+  if (state.linkRules.length > 0) encoded.linkRules = state.linkRules.map((rule) => ({ ...rule }));
+  if (state.presets.length > 0) encoded.presets = state.presets.map(encodePreset);
+  if (state.compactHidden !== defaults.compactHidden) encoded.compactHidden = state.compactHidden;
+  if (Object.keys(state.scopeBindings).length > 0)
+    encoded.scopeBindings = { ...state.scopeBindings };
+  return encoded;
+}
+
+export function sameFilterState(a: FilterState, b: FilterState): boolean {
+  if (a === b) return true;
+  return (
+    !selectionChanged(a, b) &&
+    a.compactHidden === b.compactHidden &&
+    a.presets.length === b.presets.length &&
+    a.presets.every((preset, index) => samePreset(preset, b.presets[index]!)) &&
+    sameRecord(a.scopeBindings, b.scopeBindings)
+  );
+}
+
 export function selectionChanged(a: FilterState, b: FilterState): boolean {
   if (a.enabled !== b.enabled || a.onlyMyLanguages !== b.onlyMyLanguages) return true;
-  const aCriteria = Object.entries(a.criteria);
-  const bCriteria = Object.entries(b.criteria);
-  if (
-    aCriteria.length !== bCriteria.length ||
-    aCriteria.some(([id, mode]) => b.criteria[id] !== mode)
-  )
-    return true;
-  if (
-    a.myLanguages.length !== b.myLanguages.length ||
-    a.myLanguages.some((language, index) => b.myLanguages[index] !== language)
-  )
-    return true;
+  if (!sameRecord(a.criteria, b.criteria)) return true;
+  if (!sameStringList(a.myLanguages, b.myLanguages)) return true;
   return (
     a.linkRules.length !== b.linkRules.length ||
     a.linkRules.some(

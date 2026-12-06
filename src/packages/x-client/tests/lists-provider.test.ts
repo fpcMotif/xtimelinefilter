@@ -53,6 +53,8 @@ describe("fetchOwnedLists", () => {
     expect(new URL(url).pathname).toBe("/i/api/1.1/lists/ownerships.json");
     expect(params.get("count")).toBe("1000");
     expect(params.get("cursor")).toBe("-1");
+    expect(params.get("skip_status")).toBe("true");
+    expect(params.get("include_entities")).toBe("false");
     expect(new Headers(init?.headers).get("x-csrf-token")).toBe("ct0");
     expect(init?.credentials).toBe("include");
   });
@@ -377,6 +379,8 @@ describe("fetchMembershipListIds — the picker's already-in checks", () => {
     expect(params.get("filter_to_owned_lists")).toBe("true");
     expect(params.get("count")).toBe("1000");
     expect(params.get("cursor")).toBe("-1");
+    expect(params.get("skip_status")).toBe("true");
+    expect(params.get("include_entities")).toBe("false");
   });
 
   it("returns null on a non-OK response or later-page failure", async () => {

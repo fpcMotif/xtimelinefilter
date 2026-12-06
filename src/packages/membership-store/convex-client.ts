@@ -9,10 +9,11 @@ import {
   type CatalogGroup,
   type ConvexCalls,
   ConvexMembershipStore,
+  decodeMembershipHits,
   type MirrorObserver,
+  type WireMembershipHit,
 } from "./convex";
-import type { MembershipStore } from "./types";
-import type { MembershipHit } from "./types";
+import type { MembershipPerson, MembershipStore, MirrorSnapshot, OwnerCatalog } from "./types";
 
 /**
  * Compile-time bridge to the generated types, which the seam's runtime guards
@@ -24,7 +25,7 @@ import type { MembershipHit } from "./types";
 type Assignable<A, B> = A extends B ? true : false;
 const ASSERT_LISTS_CONTAINING: Assignable<
   FunctionReturnType<typeof api.membership.listsContaining>,
-  MembershipHit[]
+  WireMembershipHit[]
 > = true;
 const ASSERT_CATALOG: Assignable<
   FunctionReturnType<typeof api.membership.catalog>,
@@ -45,6 +46,65 @@ function isFunctionReference<Type extends FunctionType>(
   );
 }
 
+interface SharedSubscriber {
+  active: boolean;
+  publish: () => void;
+}
+
+interface SharedMembershipSub {
+  identity: MembershipPerson["identity"];
+  rawHits: WireMembershipHit[];
+  hasData: boolean;
+  subscribers: Set<SharedSubscriber>;
+  stop: () => void;
+}
+
+interface SharedConnection {
+  client: ConvexClient;
+  catalog: OwnerCatalog[];
+  hasCatalog: boolean;
+  subscribers: Set<SharedSubscriber>;
+  membershipSubs: Map<MembershipPerson["identity"], SharedMembershipSub>;
+  stopCatalog: () => void;
+  idleTimer: ReturnType<typeof setTimeout> | undefined;
+}
+
+const sharedConnections = new Map<string, SharedConnection>();
+
+function acquireSharedConnection(cfg: { url: string; deviceKey: string }): {
+  key: string;
+  entry: SharedConnection;
+} {
+  const key = JSON.stringify([cfg.url, cfg.deviceKey]);
+  const existing = sharedConnections.get(key);
+  if (existing) {
+    clearTimeout(existing.idleTimer);
+    existing.idleTimer = undefined;
+    return { key, entry: existing };
+  }
+
+  const client = new ConvexClient(cfg.url);
+  const entry: SharedConnection = {
+    client,
+    catalog: [],
+    hasCatalog: false,
+    subscribers: new Set(),
+    membershipSubs: new Map(),
+    stopCatalog: client.onUpdate(
+      api.membership.catalog,
+      { deviceKey: cfg.deviceKey },
+      (groups) => {
+        entry.catalog = catalogGroups(groups);
+        entry.hasCatalog = true;
+        for (const subscriber of entry.subscribers) subscriber.publish();
+      },
+      () => {},
+    ),
+    idleTimer: undefined,
+  };
+  sharedConnections.set(key, entry);
+  return { key, entry };
+}
 /**
  * Builds the real Mirror over a Convex HTTP client. HTTP (not the reactive
  * WebSocket) is deliberate for the record/reconcile path: no persistent
@@ -68,68 +128,76 @@ export function buildConvexMembershipStore(cfg: {
       return http.query(ref, args);
     },
   };
-  let shared: ConvexClient | null = null;
-  let observers = 0;
-  let idleTimer: ReturnType<typeof setTimeout> | undefined;
-  const acquire = (): ConvexClient => {
-    clearTimeout(idleTimer);
-    idleTimer = undefined;
-    shared ??= new ConvexClient(cfg.url);
-    observers += 1;
-    return shared;
-  };
-  const release = (): void => {
-    observers -= 1;
-    if (observers > 0) return;
-    idleTimer = setTimeout(() => {
-      const idle = shared;
-      shared = null;
-      idleTimer = undefined;
-      void idle?.close();
-    }, IDLE_CLOSE_MS);
-  };
   const observe: MirrorObserver = (subject, emit) => {
-    const client = acquire();
-    let catalog: ReturnType<typeof catalogGroups> = [];
-    let memberships: MembershipHit[] = [];
-    let active = true;
-    const publish = (): void => {
-      if (active) emit({ catalog, memberships });
+    const { key, entry } = acquireSharedConnection(cfg);
+    let membershipSub: SharedMembershipSub | undefined;
+    const subscriber: SharedSubscriber = {
+      active: true,
+      publish: () => {
+        if (!subscriber.active) return;
+        const snapshot: MirrorSnapshot = {
+          catalog: entry.catalog,
+          memberships: membershipSub
+            ? decodeMembershipHits(membershipSub.rawHits, entry.catalog)
+            : [],
+        };
+        emit(snapshot);
+      },
     };
-    let stopCatalog: () => void = () => {};
-    let stopMemberships: () => void = () => {};
-    try {
-      stopCatalog = client.onUpdate(
-        api.membership.catalog,
-        { deviceKey: cfg.deviceKey },
-        (groups) => {
-          catalog = catalogGroups(groups);
-          publish();
-        },
-        () => {},
-      );
-      if (subject.kind === "single") {
-        stopMemberships = client.onUpdate(
-          api.membership.listsContaining,
-          { deviceKey: cfg.deviceKey, memberIdentity: subject.identity },
-          (hits) => {
-            memberships = hits;
-            publish();
-          },
-          () => {},
-        );
+
+    if (subject.kind === "single") {
+      const existingSub = entry.membershipSubs.get(subject.identity);
+      if (existingSub) {
+        membershipSub = existingSub;
+        existingSub.subscribers.add(subscriber);
+      } else {
+        const createdSub: SharedMembershipSub = {
+          identity: subject.identity,
+          rawHits: [],
+          hasData: false,
+          subscribers: new Set([subscriber]),
+          stop: entry.client.onUpdate(
+            api.membership.listsContaining,
+            { deviceKey: cfg.deviceKey, memberIdentity: subject.identity },
+            (hits) => {
+              createdSub.rawHits = hits;
+              createdSub.hasData = true;
+              for (const sub of createdSub.subscribers) sub.publish();
+            },
+            () => {},
+          ),
+        };
+        membershipSub = createdSub;
+        entry.membershipSubs.set(subject.identity, createdSub);
       }
-    } catch (error) {
-      stopCatalog();
-      release();
-      throw error;
     }
+    entry.subscribers.add(subscriber);
+
+    if (entry.hasCatalog || membershipSub?.hasData) {
+      queueMicrotask(() => {
+        subscriber.publish();
+      });
+    }
+
     return () => {
-      if (!active) return;
-      active = false;
-      stopCatalog();
-      stopMemberships();
-      release();
+      if (!subscriber.active) return;
+      subscriber.active = false;
+      entry.subscribers.delete(subscriber);
+      if (membershipSub) {
+        membershipSub.subscribers.delete(subscriber);
+        if (membershipSub.subscribers.size === 0) {
+          entry.membershipSubs.delete(membershipSub.identity);
+          membershipSub.stop();
+        }
+      }
+      if (entry.subscribers.size === 0) {
+        entry.idleTimer = setTimeout(() => {
+          if (entry.subscribers.size > 0) return;
+          sharedConnections.delete(key);
+          entry.stopCatalog();
+          void entry.client.close();
+        }, IDLE_CLOSE_MS);
+      }
     };
   };
   return new ConvexMembershipStore(calls, api.membership, cfg.deviceKey, observe);

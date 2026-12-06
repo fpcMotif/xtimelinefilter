@@ -231,4 +231,116 @@ describe("GraphqlXListApi", () => {
       kind: "unknown",
     });
   });
+
+  it("caches resolved userId normalized by handle across subsequent mutations", async () => {
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes("UserByScreenName")
+        ? response({ data: { user: { result: { rest_id: "U42" } } } })
+        : response({ data: { list: {} } }),
+    );
+    const client = api(fetch as unknown as typeof globalThis.fetch);
+
+    await client.addMember(list, { screenName: " Alice " });
+    await client.removeMember(list, { screenName: "alice" });
+    await client.addMember(list, { screenName: "ALICE" });
+
+    const lookups = fetch.mock.calls.filter(([url]) => String(url).includes("UserByScreenName"));
+    expect(lookups).toHaveLength(1);
+    const secondBody = JSON.parse(String(fetch.mock.calls[2]?.[1]?.body));
+    expect(secondBody.variables).toEqual({ listId: "L", userId: "U42" });
+  });
+
+  it("seeds the userId cache when author.userId is supplied directly", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      response({ data: { list: {} } }),
+    );
+    const client = api(fetch as unknown as typeof globalThis.fetch);
+
+    await client.addMember(list, { screenName: "Bob", userId: "B1" });
+    await client.removeMember(list, { screenName: " bob " });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls.every(([url]) => !String(url).includes("UserByScreenName"))).toBe(true);
+    const removeBody = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
+    expect(removeBody.variables).toEqual({ listId: "L", userId: "B1" });
+  });
+
+  it("deduplicates concurrent in-flight UserByScreenName lookups for the same handle", async () => {
+    let releaseLookup!: (res: Response) => void;
+    const lookupGate = new Promise<Response>((resolve) => {
+      releaseLookup = resolve;
+    });
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("UserByScreenName") ? lookupGate : response({ data: { list: {} } }),
+    );
+    const client = api(fetch as unknown as typeof globalThis.fetch);
+
+    const p1 = client.addMember(list, { screenName: "Carol" });
+    const p2 = client.removeMember(list, { screenName: "carol" });
+    await vi.waitFor(() =>
+      expect(
+        fetch.mock.calls.filter(([url]) => String(url).includes("UserByScreenName")),
+      ).toHaveLength(1),
+    );
+    releaseLookup(response({ data: { user: { result: { rest_id: "C7" } } } }));
+
+    await Promise.all([p1, p2]);
+    expect(
+      fetch.mock.calls.filter(([url]) => String(url).includes("UserByScreenName")),
+    ).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not cache lookup failures or empty userIds", async () => {
+    let attempt = 0;
+    const fetch = vi.fn(async (url: string) => {
+      if (!url.includes("UserByScreenName")) return response({ data: { list: {} } });
+      attempt += 1;
+      if (attempt === 1) return response({}, 500);
+      if (attempt === 2) return response({ data: { user: { result: {} } } });
+      return response({ data: { user: { result: { rest_id: "D9" } } } });
+    });
+    const client = api(fetch as unknown as typeof globalThis.fetch);
+
+    await expect(client.addMember(list, { screenName: "dave", userId: "" })).rejects.toMatchObject({
+      kind: "not-found",
+    });
+    await expect(client.addMember(list, { screenName: "dave" })).rejects.toMatchObject({
+      kind: "unknown",
+    });
+    await expect(client.addMember(list, { screenName: "dave" })).rejects.toMatchObject({
+      kind: "not-found",
+    });
+    await expect(client.addMember(list, { screenName: "dave" })).resolves.toBeUndefined();
+    expect(attempt).toBe(3);
+  });
+
+  it("evicts the least recently used userId entry after 512 cached authors", async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (!url.includes("UserByScreenName")) return response({ data: { list: {} } });
+      const vars = JSON.parse(new URL(url).searchParams.get("variables") ?? "{}") as {
+        screen_name?: string;
+      };
+      return response({ data: { user: { result: { rest_id: `id_${vars.screen_name}` } } } });
+    });
+    const client = api(fetch as unknown as typeof globalThis.fetch);
+
+    for (let i = 0; i < 512; i += 1) {
+      await client.addMember(list, { screenName: `u${i}`, userId: `id_${i}` });
+    }
+    await client.addMember(list, { screenName: "u0" });
+    await client.addMember(list, { screenName: "u512", userId: "id_512" });
+    await client.addMember(list, { screenName: "u0" });
+    await client.addMember(list, { screenName: "u1" });
+
+    const lookedUp = fetch.mock.calls
+      .filter(([url]) => String(url).includes("UserByScreenName"))
+      .map(([url]) => {
+        const vars = JSON.parse(new URL(String(url)).searchParams.get("variables") ?? "{}") as {
+          screen_name?: string;
+        };
+        return vars.screen_name;
+      });
+    expect(lookedUp).toEqual(["u1"]);
+  });
 });

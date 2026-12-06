@@ -16,7 +16,11 @@ async function post(deps: RestDeps, path: string, params: Record<string, string>
     method: "POST",
     credentials: "include",
     headers: { ...authHeaders(deps.creds), "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(params).toString(),
+    body: new URLSearchParams({
+      ...params,
+      skip_status: "true",
+      include_entities: "false",
+    }).toString(),
   });
   await ensureOk(res, REST_PROFILE);
 }

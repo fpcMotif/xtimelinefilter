@@ -41,7 +41,12 @@ describe("v1.1 REST writes", () => {
     expect(init.method).toBe("POST");
     expect(init.credentials).toBe("include");
     expect(new Headers(init.headers).get("x-csrf-token")).toBe("ct0");
-    expect(parseBody(init)).toEqual({ list_id: "L1", screen_name: "jack" });
+    expect(parseBody(init)).toEqual({
+      list_id: "L1",
+      screen_name: "jack",
+      skip_status: "true",
+      include_entities: "false",
+    });
   });
 
   it("muteUser and blockUser hit the right endpoints by screen_name", async () => {
@@ -56,6 +61,13 @@ describe("v1.1 REST writes", () => {
       "https://x.com/i/api/1.1/mutes/users/create.json",
       "https://x.com/i/api/1.1/blocks/create.json",
     ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(parseBody(init as RequestInit)).toEqual({
+        screen_name: "jack",
+        skip_status: "true",
+        include_entities: "false",
+      });
+    }
   });
 
   it("removeFromList POSTs the destroy endpoint", async () => {
@@ -63,7 +75,12 @@ describe("v1.1 REST writes", () => {
     await removeFromList({ fetch: fakeFetch(fetchMock), creds }, "L1", "jack");
     const { url, init } = firstCall(fetchMock);
     expect(url).toBe("https://x.com/i/api/1.1/lists/members/destroy.json");
-    expect(parseBody(init)).toEqual({ list_id: "L1", screen_name: "jack" });
+    expect(parseBody(init)).toEqual({
+      list_id: "L1",
+      screen_name: "jack",
+      skip_status: "true",
+      include_entities: "false",
+    });
   });
 
   it("maps HTTP 429 to rate-limited and 403 to auth", async () => {
@@ -125,7 +142,12 @@ describe("v1.1 REST writes", () => {
     await api.addMember(list, { screenName: "alice" });
     const { url, init } = firstCall(fetchMock);
     expect(url).toContain("lists/members/create.json");
-    expect(parseBody(init)).toEqual({ list_id: "L9", screen_name: "alice" });
+    expect(parseBody(init)).toEqual({
+      list_id: "L9",
+      screen_name: "alice",
+      skip_status: "true",
+      include_entities: "false",
+    });
   });
 
   it("RestXListApi resolves credentials lazily for removal", async () => {
@@ -184,7 +206,11 @@ describe("story beats 6 & 8 — typed failure detail", () => {
     await unmuteUser({ fetch: fakeFetch(fetchMock), creds }, "jane");
     const { url, init } = firstCall(fetchMock);
     expect(url).toBe("https://x.com/i/api/1.1/mutes/users/destroy.json");
-    expect(parseBody(init)).toEqual({ screen_name: "jane" });
+    expect(parseBody(init)).toEqual({
+      screen_name: "jane",
+      skip_status: "true",
+      include_entities: "false",
+    });
   });
 
   it("maps v1.1 error code 88 to rate-limited with the reset header", async () => {
