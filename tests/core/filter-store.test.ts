@@ -814,4 +814,48 @@ describe("createFilterStore", () => {
       scopeBindings: {},
     });
   });
+
+  it("skips storage writes on no-op mutations and persists sparse state on real edits", async () => {
+    const stored: Record<string, unknown> = {};
+    const set = vi.fn(async (items: Record<string, unknown>) => {
+      Object.assign(stored, items);
+    });
+    const storage: StorageLike = {
+      get: async () => ({ ...stored }),
+      set,
+    };
+    const s = createFilterStore({ storage, navLanguages: ["en-US"] });
+    await s.load();
+
+    s.setRevealed(true);
+    s.setEnabled(true);
+    expect(s.revealed.value).toBe(false);
+    s.setCompactHidden(false);
+    s.setOnlyMyLanguages(false);
+    s.restore({ ...s.state.value });
+    await tick();
+    expect(set).not.toHaveBeenCalled();
+
+    s.setMode("kind:photo", "only");
+    s.setMode("kind:photo", "only");
+    await tick();
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(stored[STORAGE_KEYS.filter]).toEqual({ criteria: { "kind:photo": "only" } });
+  });
+
+  it("skips worker sendMessage on no-op commands", async () => {
+    const previous = globalThis.chrome;
+    const sendMessage = vi.fn(async () => ({ ok: true, state: defaultFilterState(["en"]) }));
+    globalThis.chrome = { ...previous, runtime: { sendMessage } } as unknown as typeof chrome;
+    try {
+      const s = createFilterStore({ navLanguages: ["en"] });
+      s.setEnabled(true);
+      s.setCompactHidden(false);
+      s.restore({ ...s.state.value });
+      await tick();
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      globalThis.chrome = previous;
+    }
+  });
 });

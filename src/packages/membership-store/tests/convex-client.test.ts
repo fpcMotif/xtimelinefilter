@@ -135,7 +135,7 @@ describe("buildConvexMembershipStore", () => {
     expect(h.closes).toBe(1);
   });
 
-  it("observes only the catalog for a bulk subject", () => {
+  it("observes only the catalog for a bulk subject", async () => {
     h.subscriptions.length = 0;
     const store = buildConvexMembershipStore({ url: "https://x.convex.cloud", deviceKey: "dk" });
     const emit = vi.fn();
@@ -143,6 +143,75 @@ describe("buildConvexMembershipStore", () => {
     expect(h.subscriptions).toHaveLength(1);
     h.subscriptions[0]!.callback([] as never);
     expect(emit).toHaveBeenCalledWith({ catalog: [], memberships: [] });
+    const stopSecond = store.observe({ kind: "bulk" }, vi.fn());
+    stopSecond();
+    await Promise.resolve();
     stop();
+  });
+
+  it("shares one ConvexClient, catalog subscription, and identity subscription across active observers", async () => {
+    h.subscriptions.length = 0;
+    h.closes = 0;
+    const prevCtors = h.ctorUrls.length;
+    const storeA = buildConvexMembershipStore({
+      url: "https://shared.convex.cloud",
+      deviceKey: "dk",
+    });
+    const storeB = buildConvexMembershipStore({
+      url: "https://shared.convex.cloud",
+      deviceKey: "dk",
+    });
+    const emitA = vi.fn();
+    const emitB = vi.fn();
+    const emitC = vi.fn();
+    const emitD = vi.fn();
+    const emitE = vi.fn();
+
+    const stopA = storeA.observe({ kind: "single", identity: "user:10" }, emitA);
+    const stopB = storeB.observe({ kind: "single", identity: "user:10" }, emitB);
+    expect(h.ctorUrls.slice(prevCtors)).toEqual([
+      "https://shared.convex.cloud",
+      "https://shared.convex.cloud",
+      "https://shared.convex.cloud",
+    ]);
+    expect(h.subscriptions).toHaveLength(2);
+
+    h.subscriptions[1]!.callback([{ listIds: ["L1"], present: true, lastSeenAt: 5 }] as never);
+    const stopEarly = storeB.observe({ kind: "single", identity: "user:10" }, emitC);
+    const stopStopped = storeB.observe({ kind: "single", identity: "user:10" }, emitE);
+    stopStopped();
+    await Promise.resolve();
+    expect(emitC).toHaveBeenLastCalledWith({ catalog: [], memberships: [] });
+    expect(emitE).not.toHaveBeenCalled();
+
+    h.subscriptions[0]!.callback([
+      { owner: { userId: "1", screenName: "me" }, lists: [{ listId: "L1", name: "One" }] },
+    ] as never);
+    const expected = {
+      catalog: [{ owner: { userId: "1", screenName: "me" }, lists: [{ id: "L1", name: "One" }] }],
+      memberships: [{ listId: "L1", ownerUserId: "1", present: true, lastSeenAt: 5 }],
+    };
+    expect(emitA).toHaveBeenLastCalledWith(expected);
+    expect(emitB).toHaveBeenLastCalledWith(expected);
+    expect(emitC).toHaveBeenLastCalledWith(expected);
+
+    const stopD = storeB.observe({ kind: "single", identity: "user:20" }, emitD);
+    expect(h.subscriptions).toHaveLength(3);
+    await Promise.resolve();
+    expect(emitD).toHaveBeenLastCalledWith({ catalog: expected.catalog, memberships: [] });
+
+    stopA();
+    stopEarly();
+    expect(h.closes).toBe(0);
+    expect(h.subscriptions[1]!.stop).toHaveBeenCalledTimes(0);
+
+    stopB();
+    expect(h.subscriptions[1]!.stop).toHaveBeenCalledTimes(1);
+    expect(h.closes).toBe(0);
+
+    stopD();
+    expect(h.subscriptions[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(h.subscriptions[2]!.stop).toHaveBeenCalledTimes(1);
+    expect(h.closes).toBe(1);
   });
 });
