@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { useRef } from "preact/hooks";
 
-import type { CommandId, KeyBinding } from "@/content/keyboard";
 import { keycaps, type Platform } from "@/core/keycaps";
+import type { CommandId, KeyBinding } from "@/core/keymap";
 import { SHORTCUTS_FOOTER, SHORTCUTS_TITLE } from "@/core/strings";
 import { Kbd } from "@/ui/components";
 import { UI_LAYER } from "@/ui/layers";

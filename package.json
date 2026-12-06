@@ -25,7 +25,7 @@
     "lint": "bun lint --type-aware",
     "lint:fix": "bun lint --type-aware --fix",
     "lint:prune": "bun lint --type-aware --prune-suppressions",
-    "lint:boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src tests convex e2e scripts",
+    "lint:boundaries": "bun scripts/check-boundaries.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
     "e2e": "bun run build && bun --bun playwright test",

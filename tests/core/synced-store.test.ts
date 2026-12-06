@@ -631,10 +631,11 @@ describe("syncedStore", () => {
       const store = syncedStore<Shape>(KEY, DEFAULTS, area, "sync", {
         encode: (value) => (value.a === DEFAULTS.a ? {} : { a: value.a }),
         decode: (raw) => {
-          const record = typeof raw === "object" && raw !== null ? (raw as Partial<Shape>) : {};
+          const a = typeof raw === "object" && raw !== null && "a" in raw ? raw.a : undefined;
+          const b = typeof raw === "object" && raw !== null && "b" in raw ? raw.b : undefined;
           return {
-            a: typeof record.a === "number" ? record.a : DEFAULTS.a,
-            b: typeof record.b === "string" ? record.b : DEFAULTS.b,
+            a: typeof a === "number" ? a : DEFAULTS.a,
+            b: typeof b === "string" ? b : DEFAULTS.b,
           };
         },
       });

@@ -36,6 +36,10 @@ function onBridgeMessage(handler: (event: MessageEvent) => void): void {
   messageCleanups.push(() => window.removeEventListener("message", handler));
 }
 
+function postBridgeReply(data: unknown, origin = window.location.origin): void {
+  window.dispatchEvent(new MessageEvent("message", { data, origin }));
+}
+
 // Like live X: an accepted row click removes the menu from the DOM. The new
 // driver treats "menu still open" as "X ignored the click" and retries.
 function setup(doc: Document): void {
@@ -365,15 +369,12 @@ describe("createTweetActions", () => {
         if (target.getAttribute("role") === "menuitem") clicked.push("bridge");
         target.closest('[role="menu"]')?.remove();
       }
-      window.postMessage(
-        {
-          channel: "__lasso_x_main_world_activate__",
-          ok: !!target,
-          requestId: data.requestId,
-          type: "activated",
-        },
-        "*",
-      );
+      postBridgeReply({
+        channel: "__lasso_x_main_world_activate__",
+        ok: !!target,
+        requestId: data.requestId,
+        type: "activated",
+      });
     });
 
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
@@ -795,8 +796,57 @@ describe("createTweetActions", () => {
         if (target.getAttribute("role") === "menuitem") clicked.push("bridge");
         target.closest('[role="menu"]')?.remove();
       }
-      window.postMessage(reply, "*");
-      window.postMessage(reply, "*"); // duplicate — exercises the done-guard
+      postBridgeReply(reply);
+      postBridgeReply(reply); // duplicate — exercises the done-guard
+    });
+
+    document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
+    const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));
+    caret.addEventListener("click", () => {
+      const menu = document.createElement("div");
+      menu.setAttribute("role", "menu");
+      menu.innerHTML = `<div role="menuitem">Not interested in this post</div>`;
+      document.body.appendChild(menu);
+    });
+    await actions().notInterested(tweet());
+    expect(clicked).toEqual(["bridge"]);
+  });
+
+  it("ignores bridge replies from a mismatched origin and accepts same-origin replies", async () => {
+    document.documentElement.setAttribute("data-lasso-main-world-activate", "1");
+    onBridgeMessage((event) => {
+      const data = bridgeData(event);
+      if (
+        data?.channel !== "__lasso_x_main_world_activate__" ||
+        data.type !== "activate" ||
+        !data.requestId
+      ) {
+        return;
+      }
+      // A cross-origin spoof claiming failure must be ignored.
+      postBridgeReply(
+        {
+          channel: "__lasso_x_main_world_activate__",
+          ok: false,
+          requestId: data.requestId,
+          type: "activated",
+        },
+        "https://evil.example",
+      );
+      const target = [...document.querySelectorAll("[data-lasso-activate-target]")].find(
+        (el) => el.getAttribute("data-lasso-activate-target") === data.id,
+      );
+      if (target) {
+        instanceOf(HTMLElement, target).click();
+        if (target.getAttribute("role") === "menuitem") clicked.push("bridge");
+        target.closest('[role="menu"]')?.remove();
+      }
+      postBridgeReply({
+        channel: "__lasso_x_main_world_activate__",
+        ok: true,
+        requestId: data.requestId,
+        type: "activated",
+      });
     });
 
     document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
@@ -834,15 +884,12 @@ describe("createTweetActions", () => {
           clicked.push("bridge");
           target.closest('[role="menu"]')?.remove();
         }
-        window.postMessage(
-          {
-            channel: "__lasso_x_main_world_activate__",
-            ok: true,
-            requestId: data.requestId,
-            type: "activated",
-          },
-          "*",
-        );
+        postBridgeReply({
+          channel: "__lasso_x_main_world_activate__",
+          ok: true,
+          requestId: data.requestId,
+          type: "activated",
+        });
       });
       document.body.innerHTML = `<article data-testid="tweet"><button data-testid="caret"></button></article>`;
       const caret = instanceOf(HTMLElement, document.querySelector('[data-testid="caret"]'));

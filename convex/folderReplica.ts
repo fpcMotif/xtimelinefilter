@@ -667,7 +667,7 @@ export const push = convexMutation({
             .withIndex("by_key", (q) => q.eq("key", replicaMutation.entity.key))
             .unique(),
         ]);
-        return { receipt, entity };
+        return { replicaMutation, receipt, entity };
       }),
     );
     const mutationByKey = new Map(
@@ -678,9 +678,8 @@ export const push = convexMutation({
       if (entity) entityByKey.set(entity.key, entity);
     }
     const referencedKeys = new Set<string>();
-    for (let index = 0; index < mutations.length; index += 1) {
-      const replicaMutation = mutations[index]!;
-      if (known[index]!.receipt || replicaMutation.entity.value === null) continue;
+    for (const { replicaMutation, receipt } of known) {
+      if (receipt || replicaMutation.entity.value === null) continue;
       if (replicaMutation.entity.kind === "folder-membership") {
         referencedKeys.add(key(["folder", replicaMutation.entity.folderId]));
         referencedKeys.add(key(["saved-post", replicaMutation.entity.statusId]));
@@ -702,9 +701,8 @@ export const push = convexMutation({
       if (entity) entityByKey.set(entity.key, entity);
     }
 
-    for (let index = 0; index < mutations.length; index += 1) {
-      const replicaMutation = mutations[index]!;
-      if (known[index]!.receipt || replicaMutation.entity.value === null) continue;
+    for (const { replicaMutation, receipt } of known) {
+      if (receipt || replicaMutation.entity.value === null) continue;
       const assertLiveReference = (entityKey: string, label: string): void => {
         const proposed = mutationByKey.get(entityKey);
         const existing = entityByKey.get(entityKey);
@@ -736,31 +734,32 @@ export const push = convexMutation({
       }
     }
 
-    for (let index = 0; index < mutations.length; index += 1) {
-      const replicaMutation = mutations[index]!;
-      const prior = known[index]!;
-      if (prior.receipt || !prior.entity) continue;
-      if (replicaMutation.baseRevision > prior.entity.revision) {
+    for (const { replicaMutation, receipt, entity } of known) {
+      if (receipt || !entity) continue;
+      if (replicaMutation.baseRevision > entity.revision) {
         throw new Error("Replica data rejected: baseRevision is ahead of the entity revision");
       }
     }
     const atomicGroupSizes = new Map<string, number>();
     const atomicGroupReceiptCounts = new Map<string, number>();
     const atomicGroupConflicts = new Set<string>();
-    for (let index = 0; index < mutations.length; index += 1) {
-      const replicaMutation = mutations[index]!;
-      const prior = known[index]!;
-      if (replicaMutation.atomicGroupId === undefined) continue;
+    for (const { replicaMutation, receipt, entity } of known) {
+      if (
+        replicaMutation.atomicGroupId === undefined ||
+        replicaMutation.atomicGroupSize === undefined
+      ) {
+        continue;
+      }
       const groupId = replicaMutation.atomicGroupId;
-      const groupSize = replicaMutation.atomicGroupSize as number;
+      const groupSize = replicaMutation.atomicGroupSize;
       atomicGroupSizes.set(groupId, groupSize);
-      if (prior.receipt) {
+      if (receipt) {
         atomicGroupReceiptCounts.set(groupId, (atomicGroupReceiptCounts.get(groupId) ?? 0) + 1);
         continue;
       }
       if (
-        replicaMutation.baseRevision !== (prior.entity?.revision ?? 0) ||
-        (prior.entity !== null && isTombstoned(prior.entity.entity))
+        replicaMutation.baseRevision !== (entity?.revision ?? 0) ||
+        (entity !== null && isTombstoned(entity.entity))
       ) {
         atomicGroupConflicts.add(groupId);
       }
@@ -781,9 +780,8 @@ export const push = convexMutation({
       unchanged?: true;
     }> = [];
 
-    for (let index = 0; index < mutations.length; index += 1) {
-      const replicaMutation = mutations[index]!;
-      const prior = known[index]!;
+    for (const prior of known) {
+      const { replicaMutation } = prior;
       if (prior.receipt) {
         let unchanged = false;
         if (prior.receipt.status === "accepted") {
@@ -792,7 +790,7 @@ export const push = convexMutation({
             .query("folderReplicaChanges")
             .withIndex("by_revision", (q) => q.eq("revision", receiptRevision))
             .unique();
-          unchanged = change!.operationId !== replicaMutation.operationId;
+          unchanged = change?.operationId !== replicaMutation.operationId;
         }
         results.push({
           status: prior.receipt.status,
@@ -966,10 +964,15 @@ export const pull = query({
       .take(args.limit + 1);
     const page = rows.slice(0, args.limit);
     let done = rows.length <= args.limit;
-    const boundaryGroupId = page.at(-1)?.atomicGroupId;
+    const tail = page.at(-1);
+    const boundaryGroupId = tail?.atomicGroupId;
     const lookahead = rows[args.limit];
-    if (boundaryGroupId !== undefined && lookahead?.atomicGroupId === boundaryGroupId) {
-      const groupSize = page[page.length - 1]!.atomicGroupSize;
+    if (
+      tail !== undefined &&
+      boundaryGroupId !== undefined &&
+      lookahead?.atomicGroupId === boundaryGroupId
+    ) {
+      const groupSize = tail.atomicGroupSize;
       if (
         groupSize === undefined ||
         !Number.isSafeInteger(groupSize) ||
@@ -980,19 +983,20 @@ export const pull = query({
       }
       let delivered = 0;
       for (let index = page.length - 1; index >= 0; index -= 1) {
-        if (page[index]!.atomicGroupId !== boundaryGroupId) break;
+        if (page[index]?.atomicGroupId !== boundaryGroupId) break;
         delivered += 1;
       }
       if (lookahead.atomicGroupSize !== groupSize) {
         throw new Error("Replica change stream atomic group size is inconsistent");
       }
       page.push(lookahead);
+      let lastRow = lookahead;
       delivered += 1;
       if (delivered > groupSize) {
         throw new Error("Replica change stream atomic group exceeds its declared size");
       }
       while (delivered < groupSize) {
-        const after = page[page.length - 1]!.revision;
+        const after = lastRow.revision;
         const next = await ctx.db
           .query("folderReplicaChanges")
           .withIndex("by_revision", (q) => q.gt("revision", after))
@@ -1001,9 +1005,10 @@ export const pull = query({
           throw new Error("Replica change stream atomic group is incomplete or noncontiguous");
         }
         page.push(next);
+        lastRow = next;
         delivered += 1;
       }
-      done = page[page.length - 1]!.revision === current!.revision;
+      done = lastRow.revision === (current?.revision ?? 0);
     }
 
     const lastScannedRevision = page.at(-1)?.revision ?? args.cursor;

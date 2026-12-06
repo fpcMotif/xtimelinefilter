@@ -62,7 +62,7 @@ describe("v1.1 REST writes", () => {
       "https://x.com/i/api/1.1/blocks/create.json",
     ]);
     for (const [, init] of fetchMock.mock.calls) {
-      expect(parseBody(init as RequestInit)).toEqual({
+      expect(parseBody(present(init))).toEqual({
         screen_name: "jack",
         skip_status: "true",
         include_entities: "false",

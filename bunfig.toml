@@ -11,3 +11,18 @@ pathIgnorePatterns = [
   "reference/**",
   "scripts/design-cards/**",
 ]
+coverageThreshold = { lines = 0.90, functions = 0.70 }
+coveragePathIgnorePatterns = [
+  "tests/**",
+  "src/packages/**/tests/**",
+  "src/types/**",
+  "convex/_generated/**",
+  "scripts/**",
+  "src/content/non-x-main.tsx",
+  "src/content/non-x-surface.tsx",
+  "src/lib/utils.ts",
+  "**/*.d.ts",
+  "**/*.test.ts",
+  "**/*.test.tsx",
+  "**/*?actual*",
+]

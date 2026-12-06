@@ -55,10 +55,16 @@ function activate(target: Element): void {
   mouse("click", 0);
 }
 
+function sameOriginTarget(win: Window): string | null {
+  const { origin } = win.location;
+  return /^https?:\/\//.test(origin) ? origin : null;
+}
+
 document.documentElement.setAttribute(PAGE_ACTIVATE_READY, "1");
 
 window.addEventListener("message", (event) => {
-  if (event.source !== window) return;
+  const targetOrigin = sameOriginTarget(window);
+  if (!targetOrigin || event.source !== window || event.origin !== targetOrigin) return;
   const data: unknown = event.data;
   if (!isRecord(data)) return;
   const { channel, id, requestId, type } = data;
@@ -84,7 +90,7 @@ window.addEventListener("message", (event) => {
         requestId,
         type: PAGE_ACTIVATE_RESPONSE,
       },
-      "*",
+      targetOrigin,
     );
     return;
   }
@@ -98,6 +104,6 @@ window.addEventListener("message", (event) => {
       requestId,
       type: PAGE_ACTIVATE_RESPONSE,
     },
-    "*",
+    targetOrigin,
   );
 });

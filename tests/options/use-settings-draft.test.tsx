@@ -45,7 +45,7 @@ describe("useSettingsDraft", () => {
     let draft: SettingsDraft | undefined;
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
 
-    act(() => present(draft).patch({ highContrast: true }));
+    await act(() => present(draft).patch({ highContrast: true }));
     expect(draft?.current?.highContrast).toBe(true);
     write.reject(new Error("storage unavailable"));
 
@@ -86,8 +86,8 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
-    act(() => present(draft).patch({ convexDeviceKey: "second-key" }, onSaved));
-    act(() => publish?.(rotated));
+    await act(() => present(draft).patch({ convexDeviceKey: "second-key" }, onSaved));
+    await act(() => publish?.(rotated));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(draft?.current).toEqual(rotated);
@@ -118,7 +118,7 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
-    act(() => {
+    await act(() => {
       present(draft).patch({ backend: "dom" });
       present(draft).patch({ highContrast: true }, onSaved);
     });
@@ -127,7 +127,7 @@ describe("useSettingsDraft", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    act(() => publish?.(accepted, "local"));
+    await act(() => publish?.(accepted, "local"));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(draft?.current).toEqual(accepted);
@@ -153,7 +153,7 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(initial));
 
-    act(() => {
+    await act(() => {
       present(draft).patch({ backend: "dom" });
       present(draft).patch({ highContrast: true });
     });
@@ -162,7 +162,7 @@ describe("useSettingsDraft", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    act(() => publish?.(accepted, "local"));
+    await act(() => publish?.(accepted, "local"));
     second.resolve(accepted);
     await act(async () => {
       await Promise.resolve();
@@ -172,7 +172,7 @@ describe("useSettingsDraft", () => {
     expect(draft?.current?.backend).toBe(initial.backend);
     expect(draft?.saveError).toBe(true);
 
-    act(() => present(draft).patch({ highContrast: false }));
+    await act(() => present(draft).patch({ highContrast: false }));
     expect(draft?.saveError).toBe(false);
   });
 
@@ -190,7 +190,7 @@ describe("useSettingsDraft", () => {
     render(<Harness settings={settings} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(DEFAULT_SETTINGS));
 
-    act(() => present(draft).patch({ pillPosition: { x: 12 } }));
+    await act(() => present(draft).patch({ pillPosition: { x: 12 } }));
 
     await waitFor(() => expect(draft?.current?.pillPosition).toEqual({ x: 12, y: 96 }));
   });
@@ -211,7 +211,7 @@ describe("useSettingsDraft", () => {
     let draft: SettingsDraft | undefined;
     const view = render(<Harness settings={first} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(DEFAULT_SETTINGS));
-    act(() => present(draft).patch({ highContrast: true }));
+    await act(() => present(draft).patch({ highContrast: true }));
 
     view.rerender(<Harness settings={second} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(newest));
@@ -245,7 +245,7 @@ describe("useSettingsDraft", () => {
 
     view.rerender(<Harness settings={second} expose={(next) => (draft = next)} />);
     await waitFor(() => expect(draft?.current).toEqual(newest));
-    act(() => publishOld?.({ ...DEFAULT_SETTINGS, highContrast: true }));
+    await act(() => publishOld?.({ ...DEFAULT_SETTINGS, highContrast: true }));
 
     expect(draft?.current).toEqual(newest);
   });

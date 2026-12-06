@@ -196,3 +196,16 @@ describe("XListApi HTTP error precedence (intentional divergence)", () => {
     await expect(graphql.addMember(LIST, AUTHOR)).rejects.toMatchObject({ kind: "rate-limited" });
   });
 });
+
+type KeysAre<T, Expected extends PropertyKey> = [Exclude<keyof T, Expected>] extends [never]
+  ? [Exclude<Expected, keyof T>] extends [never]
+    ? true
+    : never
+  : never;
+
+describe("XListApi compile-time contract (ADR-0008)", () => {
+  it("stays strictly mutation-only with exact keys", () => {
+    const mutationOnlyPin: KeysAre<XListApi, "evidence" | "addMember" | "removeMember"> = true;
+    expect(mutationOnlyPin).toBe(true);
+  });
+});

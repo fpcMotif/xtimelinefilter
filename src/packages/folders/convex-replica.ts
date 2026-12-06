@@ -395,9 +395,10 @@ function pushResult(value: unknown, mutations: readonly ReplicaMutation[]): Repl
   ) {
     throw new Error("Invalid Convex Folder replica push response.");
   }
+  const rawResults: readonly unknown[] = value.results;
   const results: ReplicaPushResult[] = [];
-  for (let index = 0; index < value.results.length; index += 1) {
-    const result = value.results[index];
+  for (const [index, mutation] of mutations.entries()) {
+    const result: unknown = rawResults[index];
     if (
       !record(result) ||
       !hasExactKeys(result, ["status", "revision"], ["unchanged"]) ||
@@ -408,7 +409,7 @@ function pushResult(value: unknown, mutations: readonly ReplicaMutation[]): Repl
       throw new Error("Invalid Convex Folder replica push response.");
     }
     results.push({
-      operationId: mutations[index]!.operationId,
+      operationId: mutation.operationId,
       status: result.status,
       revision: result.revision,
       ...(result.unchanged === true ? { unchanged: true } : {}),

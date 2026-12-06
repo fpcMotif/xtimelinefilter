@@ -465,4 +465,14 @@ describe("capture — account freedom", () => {
     document.body.innerHTML = "";
     expect(asAlice).toEqual(asBob);
   });
+
+  it("never derives author.userId from a profile_images/<digits>/... avatar URL", () => {
+    const c = capture(
+      article(
+        `${nameBlock("jack", "9")}${avatar("jack", "https://pbs.twimg.com/profile_images/1234567890123456789/abc_normal.jpg")}`,
+      ),
+    );
+    expect(c.author).toEqual({ screenName: "jack" });
+    expect(c.author?.userId).toBeUndefined();
+  });
 });

@@ -259,6 +259,31 @@ describe("settings domain", () => {
       highContrast: false,
     });
   });
+
+  it("pins exact LassoSettings keys and keeps defaultFolderId account-free (ADR-0013)", () => {
+    type Exact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+    type KeysAre<T, Expected extends PropertyKey> = Exact<keyof T, Expected>;
+
+    const exactKeys: KeysAre<
+      LassoSettings,
+      | "backend"
+      | "defaultList"
+      | "defaultListId"
+      | "defaultFolderId"
+      | "activation"
+      | "highContrast"
+      | "convexUrl"
+      | "convexDeviceKey"
+      | "mirrorConfigId"
+      | "surfaces"
+      | "pillPosition"
+      | "paletteHotkey"
+    > = true;
+    const folderIdIsBareString: Exact<LassoSettings["defaultFolderId"], string | undefined> = true;
+
+    expect(exactKeys).toBe(true);
+    expect(folderIdIsBareString).toBe(true);
+  });
 });
 
 describe("injected settings storage", () => {

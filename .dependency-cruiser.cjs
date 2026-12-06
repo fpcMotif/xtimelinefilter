@@ -94,20 +94,72 @@ module.exports = {
       to: { path: "^src/(?:content|background)/", reachable: true },
     },
     {
-      name: "popup-cannot-open-collections-store",
+      name: "collections-store-worker-only",
       comment:
-        "The popup's collections grant is the worker-mediated counts summary alone (ADR-0013) — it must never gain a way to open Folders storage directly. This bans the folders package's store-opening entry point (`index.ts`, which pulls in IndexedDB via `createCollectionStore`) from the popup; `database.ts`, `types.ts` and `ids.ts` stay reachable because they carry no store code. ADDING a Destination adapter package (Convex/Notion/Airtable, ticket #41)? Its entry point opens a remote store the same way a local one opens IndexedDB — add its path here the day it lands, or this rule stops covering half of what it promises.",
+        "Collections storage (IndexedDB via folders/index.ts, Convex replica-client.ts, and any destination adapter package) is owned by the background worker alone. Content, options, popup, ui, and core talk to the worker protocol instead.",
       severity: "error",
-      from: { path: "^src/popup/" },
-      to: { path: ["^src/packages/folders/index\\.ts$", "^src/packages/[^/]*destination[^/]*/"] },
+      from: { path: "^src/(?:content|options|popup|ui|core)/" },
+      to: {
+        path: [`^${R}/folders/(?:index|replica-client)\\.ts$`, `^${R}/[^/]*destination[^/]*/`],
+      },
     },
     {
-      name: "core-may-not-depend-on-content",
+      name: "core-layer-isolation",
       comment:
-        "core sits below content in this repo's layering: content wires the DOM and Chrome APIs around headless core logic, never the other way around. A core module reaching into content — even for a type-only import — inverts that and makes core untestable without the page.",
+        "core sits below content, ui, background, popup, and options: it holds headless domain logic and must never reach up into page, worker, or UI layers.",
       severity: "error",
       from: { path: "^src/core/" },
+      to: { path: "^src/(?:content|ui|background|popup|options)/" },
+    },
+    {
+      name: "ui-layer-isolation",
+      comment:
+        "src/ui/ contains pure view components driven by props/core stores, never background/popup/options/content or domain/transport packages.",
+      severity: "error",
+      from: { path: "^src/ui/" },
+      to: {
+        path: [
+          "^src/(?:background|popup|options|content)/",
+          `^${R}/(?:folders|x-client|membership-store|tweet-read|tweet-actions)/`,
+        ],
+      },
+    },
+    {
+      name: "background-layer-and-no-x-auth",
+      comment:
+        "The background service worker must not import surface/UI code, tweet/membership packages, or X auth/transport modules (only x-client/graphql-contract.ts and x-client/types.ts are allowed).",
+      severity: "error",
+      from: { path: "^src/background/" },
+      to: {
+        path: [
+          "^src/(?:content|ui|popup|options)/",
+          `^${R}/(?:tweet-read|tweet-actions|membership-store)/`,
+          `^${R}/x-client/(?!graphql-contract\\.ts$|types\\.ts$)`,
+        ],
+      },
+    },
+    {
+      name: "surfaces-no-direct-background",
+      comment:
+        "popup, options, and content surfaces communicate with the worker via messaging, never direct imports.",
+      severity: "error",
+      from: { path: "^src/(?:popup|options|content)/" },
+      to: { path: "^src/background/" },
+    },
+    {
+      name: "options-no-content",
+      comment: "src/options/ must not import src/content/.",
+      severity: "error",
+      from: { path: "^src/options/" },
       to: { path: "^src/content/" },
+    },
+    {
+      name: "content-no-x-transport-assembly",
+      comment:
+        "src/content/ consumes x-client through x-page-client.ts, graphql-ops.ts, and types.ts rather than assembling transport internals directly.",
+      severity: "error",
+      from: { path: "^src/content/" },
+      to: { path: `^${R}/x-client/(?!x-page-client\\.ts$|graphql-ops\\.ts$|types\\.ts$)` },
     },
     {
       name: "tweet-read-is-account-free",
@@ -118,6 +170,52 @@ module.exports = {
       to: {
         path: ["^src/content/get-current-account", `^${R}/membership-store/`, `^${R}/x-client/`],
       },
+    },
+    {
+      name: "single-convex-generated-gateway",
+      comment:
+        "Only replica-client.ts, convex-client.ts, and tests may import convex/_generated/ from src/.",
+      severity: "error",
+      from: {
+        path: "^src/",
+        pathNot: [
+          `^${R}/folders/replica-client\\.ts$`,
+          `^${R}/membership-store/convex-client\\.ts$`,
+          "^src/tests/",
+          "/tests/",
+        ],
+      },
+      to: { path: "^convex/_generated/" },
+    },
+    {
+      name: "picker-no-mutation-backends",
+      comment: "List picker controller and UI must not import x-client mutation backends.",
+      severity: "error",
+      from: { path: "^src/(?:core/picker-controller\\.ts|ui/ListPicker\\.tsx)$" },
+      to: {
+        path: `^${R}/x-client/(?:rest-api|dom-api|graphql-api|factory|live|x-page-client)`,
+      },
+    },
+    {
+      name: "filter-display-only",
+      comment:
+        "Timeline filter modules are display-only and must not import x-client, membership-store, folders, or collections lifecycle code.",
+      severity: "error",
+      from: { path: "^src/(?:core/(?:filter-|timeline-filter)|content/filter-)" },
+      to: {
+        path: [
+          `^${R}/(?:x-client|membership-store|folders)/`,
+          "^src/background/data-lifecycle/collections",
+        ],
+      },
+    },
+    {
+      name: "no-sw-dynamic-import",
+      comment:
+        "Chrome MV3 service workers forbid dynamic import(). Direct background imports are blocked here; transitive reachability from src/background/index.ts is also enforced by scripts/check-boundaries.ts.",
+      severity: "error",
+      from: { path: "^src/background/" },
+      to: { dependencyTypes: ["dynamic-import"] },
     },
   ],
   options: {

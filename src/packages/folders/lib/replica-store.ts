@@ -224,7 +224,7 @@ function ordered(value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
   return Object.fromEntries(
     Object.entries(value)
-      .toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
       .map(([name, field]: [string, unknown]) => [name, ordered(field)]),
   );
 }
@@ -430,7 +430,7 @@ export class LocalCollectionReplica {
   private async pendingMutations(config: CollectionReplicaConfig): Promise<ReplicaMutation[]> {
     const pending = (await this.outbox(config.configurationId))
       .filter((row) => row.state === "pending")
-      .toSorted(
+      .sort(
         (left, right) =>
           entityOrder[left.entity.kind] - entityOrder[right.entity.kind] ||
           left.key.localeCompare(right.key),
@@ -491,18 +491,21 @@ export class LocalCollectionReplica {
     fastForwardFrom: number | null,
   ): Promise<number | null> {
     const byId = new Map(results.map((result) => [result.operationId, result]));
-    if (
-      results.length !== mutations.length ||
-      byId.size !== mutations.length ||
-      mutations.some((mutation) => !byId.has(mutation.operationId)) ||
-      results.some(
-        (result) =>
-          !Number.isSafeInteger(result.revision) ||
-          result.revision < (result.status === "accepted" ? 1 : 0) ||
-          (result.status !== "accepted" && result.status !== "conflict"),
-      )
-    ) {
+    if (results.length !== mutations.length || byId.size !== mutations.length) {
       throw new Error("Convex returned an invalid replica acknowledgement.");
+    }
+    const pairs: Array<{ mutation: ReplicaMutation; result: ReplicaPushResult }> = [];
+    for (const mutation of mutations) {
+      const result = byId.get(mutation.operationId);
+      if (
+        result === undefined ||
+        !Number.isSafeInteger(result.revision) ||
+        result.revision < (result.status === "accepted" ? 1 : 0) ||
+        (result.status !== "accepted" && result.status !== "conflict")
+      ) {
+        throw new Error("Convex returned an invalid replica acknowledgement.");
+      }
+      pairs.push({ mutation, result });
     }
     const existingRows = await this.outbox(config.configurationId);
     const existing = new Map(existingRows.map((row) => [row.key, row]));
@@ -511,8 +514,7 @@ export class LocalCollectionReplica {
         ? fastForwardFrom
         : null;
     if (nextFastForwardCursor !== null) {
-      for (const mutation of mutations) {
-        const result = byId.get(mutation.operationId)!;
+      for (const { result } of pairs) {
         if (
           result.status !== "accepted" ||
           result.unchanged === true ||
@@ -533,8 +535,7 @@ export class LocalCollectionReplica {
       );
       const states = transaction.objectStore(Stores.REPLICA_ENTITY_STATE);
       const outbox = transaction.objectStore(Stores.REPLICA_OUTBOX);
-      for (const mutation of mutations) {
-        const result = byId.get(mutation.operationId)!;
+      for (const { mutation, result } of pairs) {
         const row = existing.get(mutation.entity.key);
         if (!row || row.operationId !== mutation.operationId) continue;
         outbox.delete([config.configurationId, mutation.entity.key]);
@@ -558,8 +559,7 @@ export class LocalCollectionReplica {
 
     const transaction = this.transaction([Stores.REPLICA_OUTBOX], "readwrite");
     const store = transaction.objectStore(Stores.REPLICA_OUTBOX);
-    for (const mutation of mutations) {
-      const result = byId.get(mutation.operationId)!;
+    for (const { mutation, result } of pairs) {
       const row = existing.get(mutation.entity.key);
       if (!row || row.operationId !== mutation.operationId) continue;
       store.put({

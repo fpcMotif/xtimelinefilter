@@ -46,12 +46,29 @@ export interface ToastStore {
 
 export const DEFAULT_TOAST_MS = 4000;
 
-const realTimers: ToastTimers = {
-  setTimer: (fn, ms) => window.setTimeout(fn, ms),
-  clearTimer: (id) => window.clearTimeout(id),
-};
+export const defaultToastTimers: ToastTimers = (() => {
+  const handles = new Map<number, ReturnType<typeof setTimeout>>();
+  let nextId = 1;
+  return {
+    setTimer(fn, ms) {
+      const id = nextId++;
+      const handle = setTimeout(() => {
+        handles.delete(id);
+        fn();
+      }, ms);
+      handles.set(id, handle);
+      return id;
+    },
+    clearTimer(id) {
+      const handle = handles.get(id);
+      if (handle === undefined) return;
+      handles.delete(id);
+      clearTimeout(handle);
+    },
+  };
+})();
 
-export function createToastStore(timers: ToastTimers = realTimers): ToastStore {
+export function createToastStore(timers: ToastTimers = defaultToastTimers): ToastStore {
   const toasts = signal<ActiveToast[]>([]);
   const pending = new Map<number, number>(); // toast id → timer id
   let nextId = 1;

@@ -2,10 +2,10 @@ import * as stylex from "@stylexjs/stylex";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import { DEFAULT_KEYMAP, type KeyBinding } from "@/content/keyboard";
 import { type Coach, createCoach } from "@/core/coach";
 import { createFilterStore, type FilterStore } from "@/core/filter-store";
 import { detectPlatform, keycaps, type Platform } from "@/core/keycaps";
+import { DEFAULT_KEYMAP, type KeyBinding } from "@/core/keymap";
 import { readCachedCatalog } from "@/core/list-cache";
 import { present } from "@/core/narrow";
 import { requestLassoDataClear, type ClearDataResponse } from "@/core/protocol";

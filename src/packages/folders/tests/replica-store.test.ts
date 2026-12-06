@@ -1,5 +1,8 @@
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "bun:test";
+
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+
+import { present } from "@/core/narrow";
 
 import { createCollectionStore, FOLDERS_DB_NAME, FOLDERS_DB_VERSION } from "../index";
 import {
@@ -14,6 +17,19 @@ import {
 import { capture } from "./fixtures";
 
 const cfg: CollectionReplicaConfig = { configurationId: "cfg-1" };
+
+function abortAfterChecks(threshold: number): AbortSignal {
+  let checks = 0;
+  const signal = new AbortController().signal;
+  Object.defineProperty(signal, "aborted", {
+    configurable: true,
+    get: () => {
+      checks += 1;
+      return checks >= threshold;
+    },
+  });
+  return signal;
+}
 
 async function openReplicated(): Promise<{
   store: ReplicatedCollectionStore;
@@ -33,12 +49,15 @@ async function openRawDb(indexedDB: IDBFactory): Promise<IDBDatabase> {
   });
 }
 
-async function readStoreRows<T>(indexedDB: IDBFactory, storeName: string): Promise<T[]> {
+async function readStoreRows(indexedDB: IDBFactory, storeName: string): Promise<unknown[]> {
   const db = await openRawDb(indexedDB);
-  const rows = await new Promise<T[]>((resolve, reject) => {
+  const rows = await new Promise<unknown[]>((resolve, reject) => {
     const tx = db.transaction([storeName], "readonly");
     const req = tx.objectStore(storeName).getAll();
-    tx.addEventListener("complete", () => resolve(req.result as T[]));
+    tx.addEventListener("complete", () => {
+      const result: unknown = req.result;
+      resolve(Array.isArray(result) ? Array.from(result, (item: unknown) => item) : []);
+    });
     tx.addEventListener("abort", () => reject(tx.error));
   });
   db.close();
@@ -128,8 +147,16 @@ describe("replica-store", () => {
     expect(status1.state).toBe("current");
     expect(pullCursors).toEqual([4]);
     expect(await readStoreRows(indexedDB, "replicaOutbox")).toEqual([]);
-    const states = await readStoreRows<{ revision: number }>(indexedDB, "replicaEntityState");
-    expect(states.map((s) => s.revision).toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+    const states = await readStoreRows(indexedDB, "replicaEntityState");
+    expect(
+      states
+        .map((s) =>
+          typeof s === "object" && s !== null && "revision" in s && typeof s.revision === "number"
+            ? s.revision
+            : -1,
+        )
+        .sort((a, b) => a - b),
+    ).toEqual([1, 2, 3, 4]);
 
     await store.deleteSavedPost({ statusId: "p1" });
     await store.deleteFolder({ folderId: f1.folderId, disposition: "keep-posts" });
@@ -405,7 +432,7 @@ describe("replica-store", () => {
     let pageIdx = 0;
     const remote: CollectionReplicaRemote = {
       push: async () => ({ results: [] }),
-      pull: async () => remoteChanges[pageIdx++]!,
+      pull: async () => present(remoteChanges[pageIdx++]),
     };
 
     const status = await store.synchronizeReplica(cfg, remote);
@@ -609,7 +636,7 @@ describe("replica-store", () => {
       push: async (mutations): Promise<ReplicaPushResponse> => {
         await deleteStoreRow(indexedDB, "replicaOutbox", [
           cfg.configurationId,
-          mutations[0]!.entity.key,
+          present(mutations[0]).entity.key,
         ]);
         return {
           results: mutations.map((m, i) => ({
@@ -630,7 +657,7 @@ describe("replica-store", () => {
       push: async (mutations): Promise<ReplicaPushResponse> => {
         await deleteStoreRow(indexedDB, "replicaOutbox", [
           cfg.configurationId,
-          mutations[0]!.entity.key,
+          present(mutations[0]).entity.key,
         ]);
         return {
           results: mutations.map((m) => ({
@@ -655,11 +682,11 @@ describe("replica-store", () => {
     for (const ack of badPushAcks) {
       const badRemote: CollectionReplicaRemote = {
         push: async (mutations) =>
-          ack.results.length === 1 && ack.results[0]!.operationId === "any"
+          ack.results.length === 1 && present(ack.results[0]).operationId === "any"
             ? {
                 results: [
                   {
-                    operationId: mutations[0]!.operationId,
+                    operationId: present(mutations[0]).operationId,
                     status: "accepted",
                     revision: 0,
                   },
@@ -777,20 +804,7 @@ describe("replica-store", () => {
       ),
     ).resolves.toMatchObject({ state: "local-only" });
 
-    const abortBeforePush = new AbortController();
-    abortBeforePush.abort();
-    const signalSpy = {
-      aborted: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as AbortSignal;
-    let checks = 0;
-    Object.defineProperty(signalSpy, "aborted", {
-      get: () => {
-        checks += 1;
-        return checks >= 2;
-      },
-    });
+    const signalSpy = abortAfterChecks(2);
     await expect(
       store.synchronizeReplica(
         cfg,
@@ -844,18 +858,7 @@ describe("replica-store", () => {
       ),
     ).resolves.toMatchObject({ state: "local-only" });
 
-    let pullAbortChecks = 0;
-    const abortBeforePull = {
-      aborted: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as AbortSignal;
-    Object.defineProperty(abortBeforePull, "aborted", {
-      get: () => {
-        pullAbortChecks += 1;
-        return pullAbortChecks >= 4;
-      },
-    });
+    const abortBeforePull = abortAfterChecks(4);
     await expect(
       store.synchronizeReplica(
         cfg,
@@ -975,18 +978,7 @@ describe("replica-store", () => {
     expect(foldersAfterPull.map((f) => f.name).toSorted()).toEqual(["LocalEdit", "LocalNew"]);
 
     const { store: midApplyStore } = await openReplicated();
-    let midApplyChecks = 0;
-    const midApplySignal = {
-      aborted: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as AbortSignal;
-    Object.defineProperty(midApplySignal, "aborted", {
-      get: () => {
-        midApplyChecks += 1;
-        return midApplyChecks >= 5;
-      },
-    });
+    const midApplySignal = abortAfterChecks(5);
     await expect(
       midApplyStore.synchronizeReplica(
         cfg,
@@ -1016,18 +1008,7 @@ describe("replica-store", () => {
     midApplyStore.close();
 
     const { store: page2Store } = await openReplicated();
-    let page2Checks = 0;
-    const page2Signal = {
-      aborted: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as AbortSignal;
-    Object.defineProperty(page2Signal, "aborted", {
-      get: () => {
-        page2Checks += 1;
-        return page2Checks >= 4;
-      },
-    });
+    const page2Signal = abortAfterChecks(4);
     await expect(
       page2Store.synchronizeReplica(
         cfg,
@@ -1042,13 +1023,14 @@ describe("replica-store", () => {
 
     const realFactory = new IDBFactory();
     let failNextApplyTx = true;
-    const wrappedFactory = {
-      open(name: string, version?: number) {
-        const req = realFactory.open(name, version);
-        req.addEventListener("success", () => {
-          const db = req.result;
-          const origTx = db.transaction.bind(db);
-          db.transaction = ((stores: string | string[], mode?: IDBTransactionMode) => {
+    const origOpen = realFactory.open.bind(realFactory);
+    vi.spyOn(realFactory, "open").mockImplementation((name: string, version?: number) => {
+      const req = origOpen(name, version);
+      req.addEventListener("success", () => {
+        const db = req.result;
+        const origTx = db.transaction.bind(db);
+        vi.spyOn(db, "transaction").mockImplementation(
+          (stores: string | Iterable<string>, mode?: IDBTransactionMode) => {
             const tx = origTx(stores, mode);
             if (
               failNextApplyTx &&
@@ -1060,13 +1042,13 @@ describe("replica-store", () => {
               queueMicrotask(() => tx.abort());
             }
             return tx;
-          }) as typeof db.transaction;
-        });
-        return req;
-      },
-    } as unknown as IDBFactory;
+          },
+        );
+      });
+      return req;
+    });
     const txErrRaw = await createCollectionStore({
-      indexedDB: wrappedFactory,
+      indexedDB: realFactory,
       keyRange: IDBKeyRange,
     });
     if (!isReplicatedCollectionStore(txErrRaw)) throw new Error("Expected replicated store");
@@ -1092,18 +1074,7 @@ describe("replica-store", () => {
     });
     expect(abortedWithoutSignal.state).toBe("failed");
 
-    let applySignalChecks = 0;
-    const applySignal = {
-      aborted: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    } as unknown as AbortSignal;
-    Object.defineProperty(applySignal, "aborted", {
-      get: () => {
-        applySignalChecks += 1;
-        return applySignalChecks >= 4;
-      },
-    });
+    const applySignal = abortAfterChecks(4);
     await expect(
       applyStore.synchronizeReplica(
         cfg,

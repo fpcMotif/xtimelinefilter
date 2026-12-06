@@ -156,7 +156,13 @@ export function createFilterApplier(deps: FilterApplierDeps): FilterApplier {
   function reapplyAll(): void {
     for (const cell of root.querySelectorAll(Selectors.CELL)) {
       const article = cell.querySelector(Selectors.TWEET);
-      if (article) classify(article);
+      if (article) {
+        classify(article);
+      } else if (cell.hasAttribute(FILTERED) || cell.hasAttribute(SHOW)) {
+        restore(cell);
+        cell.removeAttribute(SHOW);
+        identities.delete(cell);
+      }
     }
   }
 

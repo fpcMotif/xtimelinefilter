@@ -1,4 +1,4 @@
-import type { ToastTimers } from "@/core/toast-store";
+import { defaultToastTimers, type ToastTimers } from "@/core/toast-store";
 
 /** Mute/assign undo window (story beat 6: "Z, 10s window"). */
 export const UNDO_WINDOW_MS = 10_000;
@@ -23,12 +23,7 @@ export interface UndoRegistry {
   disarm: () => void;
 }
 
-const realTimers: ToastTimers = {
-  setTimer: (fn, ms) => window.setTimeout(fn, ms),
-  clearTimer: (id) => window.clearTimeout(id),
-};
-
-export function createUndoRegistry(timers: ToastTimers = realTimers): UndoRegistry {
+export function createUndoRegistry(timers: ToastTimers = defaultToastTimers): UndoRegistry {
   interface Entry {
     run: () => void;
     timer: number;

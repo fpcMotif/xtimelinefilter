@@ -895,7 +895,7 @@ describe("escape / help / selection coaching", () => {
     expect(collections.saveToDefaultFolder).not.toHaveBeenCalled();
   });
 
-  it("Escape closes the current modal before the Picker", async () => {
+  it("switching modals closes the Picker slot and Escape closes the active modal without closing the Picker", async () => {
     const dispose = vi.fn();
     const h = harness({
       pickerMembershipStore: {
@@ -907,11 +907,15 @@ describe("escape / help / selection coaching", () => {
     });
     h.controller.openPicker();
     await flush();
+    expect(h.app.pickerOpen.value).toBe(true);
+
     h.app.shortcutsOpen.value = true;
+    expect(h.app.shortcutsOpen.value).toBe(true);
+    expect(h.app.pickerOpen.value).toBe(false);
 
     expect(h.controller.command("escape")).toBe(true);
     expect(h.app.shortcutsOpen.value).toBe(false);
-    expect(h.app.pickerOpen.value).toBe(true);
+    expect(h.app.pickerOpen.value).toBe(false);
     expect(dispose).not.toHaveBeenCalled();
   });
 
@@ -1699,14 +1703,15 @@ describe("mute / unmute / hide failure + retry seams", () => {
     expect(h.quick.mute).toHaveBeenCalledTimes(2);
   });
 
-  it("a failing unmute reports the literal failure copy", async () => {
+  it("a failing unmute reports the literal unmute failure copy", async () => {
     const h = harness();
     h.quick.unmute.mockRejectedValueOnce(new Error("boom"));
     h.controller.command("mute");
     await flush();
     h.controller.command("undo");
     await flush();
-    expect(titles(h)).toContain("Couldn't mute @jane");
+    expect(titles(h)).toContain("Couldn't unmute @jane");
+    expect(titles(h)).not.toContain("Couldn't mute @jane");
   });
 
   it("hide failure: literal danger toast with a working Retry", async () => {

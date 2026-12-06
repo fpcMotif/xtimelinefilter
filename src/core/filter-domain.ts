@@ -249,7 +249,10 @@ export function sameFilterState(a: FilterState, b: FilterState): boolean {
     !selectionChanged(a, b) &&
     a.compactHidden === b.compactHidden &&
     a.presets.length === b.presets.length &&
-    a.presets.every((preset, index) => samePreset(preset, b.presets[index]!)) &&
+    a.presets.every((preset, index) => {
+      const other = b.presets[index];
+      return other !== undefined && samePreset(preset, other);
+    }) &&
     sameRecord(a.scopeBindings, b.scopeBindings)
   );
 }

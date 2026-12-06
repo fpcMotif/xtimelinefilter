@@ -44,4 +44,16 @@ describe("createDocumentAuth", () => {
       expect(e).toMatchObject({ kind: "auth" });
     }
   });
+
+  it("throws a typed auth error when ct0 has malformed percent-encoding", () => {
+    const auth = createDocumentAuth({ getCookie: () => "ct0=%E0%A4%A" });
+    expect(() => auth.credentials()).toThrow(XApiError);
+    try {
+      auth.credentials();
+    } catch (e) {
+      expect(e).toBeInstanceOf(XApiError);
+      expect(e).not.toBeInstanceOf(URIError);
+      expect(e).toMatchObject({ kind: "auth" });
+    }
+  });
 });

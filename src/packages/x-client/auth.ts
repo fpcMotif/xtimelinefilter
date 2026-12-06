@@ -42,7 +42,13 @@ function readCookie(name: string, jar: string): string | null {
     if (!trimmed) continue;
     const eq = trimmed.indexOf("=");
     const key = eq === -1 ? trimmed : trimmed.slice(0, eq);
-    if (key === name) return decodeURIComponent(trimmed.slice(eq + 1));
+    if (key === name) {
+      try {
+        return decodeURIComponent(trimmed.slice(eq + 1));
+      } catch {
+        throw new XApiError("auth", `Malformed ${name} cookie — log in to X again.`);
+      }
+    }
   }
   return null;
 }

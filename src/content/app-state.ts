@@ -1,17 +1,27 @@
-import { type Signal, signal } from "@preact/signals-core";
+import { computed, type ReadonlySignal, type Signal, signal } from "@preact/signals-core";
 
+import type { RunningAssign } from "@/core/assign-types";
 import type { SelectionStore } from "@/core/selection-store";
 
-/** Progress surface while a run is in flight (story beat 7). */
-export interface RunningAssign {
-  current: number;
-  total: number;
-  listName: string;
+export type { RunningAssign } from "@/core/assign-types";
+
+/** Single active true modal: makes dual-modal states unrepresentable. */
+export type ActiveModal = "welcome" | "shortcuts" | "picker" | "folder-picker" | null;
+
+/**
+ * Writable boolean view over a single {@link ActiveModal} slot. Extends
+ * {@link ReadonlySignal} so `useSignalValue` and `.subscribe()` work unchanged,
+ * while writing `.value = true` atomically switches to this modal and
+ * `.value = false` clears it only when it is currently active.
+ */
+export interface ModalSlot extends ReadonlySignal<boolean> {
+  get value(): boolean;
+  set value(open: boolean);
 }
 
 /**
  * The content UI's open-surface state and the single deterministic Esc grammar
- * (story beat 6): dialog → picker → review popover → select mode → clear
+ * (story beat 6): active modal → review popover → select mode → clear
  * selection. handleEscape returns false when Lasso consumed nothing, so X's own
  * Escape behavior is never shadowed.
  */
@@ -22,10 +32,12 @@ export interface PickerAnchor {
 }
 
 export interface AppState {
-  welcomeOpen: Signal<boolean>;
-  shortcutsOpen: Signal<boolean>;
-  pickerOpen: Signal<boolean>;
-  folderPickerOpen: Signal<boolean>;
+  /** Single source of truth for the open modal (at most one at a time). */
+  activeModal: Signal<ActiveModal>;
+  welcomeOpen: ModalSlot;
+  shortcutsOpen: ModalSlot;
+  pickerOpen: ModalSlot;
+  folderPickerOpen: ModalSlot;
   reviewOpen: Signal<boolean>;
   pickerAnchor: Signal<PickerAnchor | null>;
   running: Signal<RunningAssign | null>;
@@ -34,33 +46,43 @@ export interface AppState {
   handleEscape: () => boolean;
 }
 
+function createModalSlot(
+  activeModal: Signal<ActiveModal>,
+  kind: Exclude<ActiveModal, null>,
+): ModalSlot {
+  const view = computed(() => activeModal.value === kind);
+  return {
+    brand: view.brand,
+    get value(): boolean {
+      return view.value;
+    },
+    set value(open: boolean) {
+      if (open) activeModal.value = kind;
+      else if (activeModal.peek() === kind) activeModal.value = null;
+    },
+    peek: view.peek.bind(view),
+    subscribe: view.subscribe.bind(view),
+    valueOf: view.valueOf.bind(view),
+    toString: view.toString.bind(view),
+    toJSON: view.toJSON.bind(view),
+  };
+}
+
 export function createAppState(selection: SelectionStore): AppState {
-  const welcomeOpen = signal(false);
-  const shortcutsOpen = signal(false);
-  const pickerOpen = signal(false);
-  const folderPickerOpen = signal(false);
+  const activeModal = signal<ActiveModal>(null);
+  const welcomeOpen = createModalSlot(activeModal, "welcome");
+  const shortcutsOpen = createModalSlot(activeModal, "shortcuts");
+  const pickerOpen = createModalSlot(activeModal, "picker");
+  const folderPickerOpen = createModalSlot(activeModal, "folder-picker");
   const reviewOpen = signal(false);
   const pickerAnchor = signal<PickerAnchor | null>(null);
   const running = signal<RunningAssign | null>(null);
 
-  const modalOpen = (): boolean =>
-    welcomeOpen.value || shortcutsOpen.value || pickerOpen.value || folderPickerOpen.value;
+  const modalOpen = (): boolean => activeModal.value !== null;
 
   function handleEscape(): boolean {
-    if (welcomeOpen.value) {
-      welcomeOpen.value = false;
-      return true;
-    }
-    if (shortcutsOpen.value) {
-      shortcutsOpen.value = false;
-      return true;
-    }
-    if (pickerOpen.value) {
-      pickerOpen.value = false;
-      return true;
-    }
-    if (folderPickerOpen.value) {
-      folderPickerOpen.value = false;
+    if (activeModal.value !== null) {
+      activeModal.value = null;
       return true;
     }
     if (reviewOpen.value) {
@@ -79,6 +101,7 @@ export function createAppState(selection: SelectionStore): AppState {
   }
 
   return {
+    activeModal,
     welcomeOpen,
     shortcutsOpen,
     pickerOpen,

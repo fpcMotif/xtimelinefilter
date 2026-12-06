@@ -3,6 +3,7 @@
   "categories": { "correctness": "error", "suspicious": "warn" },
   "rules": {
     "react/react-in-jsx-scope": "off",
+    "react/immutability": "off",
     "no-underscore-dangle": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/no-noninteractive-element-to-interactive-role": "off",
@@ -28,6 +29,26 @@
         "typescript/no-unsafe-call": "off",
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-return": "off"
+      }
+    },
+    {
+      "files": ["**/*.console.js"],
+      "rules": {
+        "typescript/no-floating-promises": ["error", { "ignoreIIFE": true }]
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "typescript/await-thenable": "off",
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            "allowForKnownSafeCalls": [
+              { "from": "package", "name": "mock", "package": "bun-types" }
+            ]
+          }
+        ]
       }
     }
   ],

@@ -36,6 +36,7 @@ import {
   SELECTOR_HEALTH,
   UNDO,
   unmutedLine,
+  unmuteFailedLine,
   VIEW_LIST,
   WAKE_TOAST,
 } from "@/core/strings";
@@ -174,8 +175,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   const filter = deps.filter;
   const filterInScope = deps.filterInScope ?? (() => true);
   let stopRequested = false;
-  let activeAssignment = false;
-  let activeUndo = false;
+  let activeListOp: "idle" | "assigning" | "undoing" = "idle";
   let resolvingDefaultList = false;
   // Settles when the run or undo holding the List-mutation slot releases it.
   let slotReleased: Promise<void> = Promise.resolve();
@@ -257,9 +257,9 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   ): Promise<void> {
     if (!ownsTarget(owner, currentOwner())) return;
     // The user already spent this Undo. Wait for the slot instead of dropping it.
-    while (activeAssignment || activeUndo) await slotReleased;
+    while (activeListOp !== "idle") await slotReleased;
     if (!ownsTarget(owner, currentOwner())) return;
-    activeUndo = true;
+    activeListOp = "undoing";
     holdSlot();
     try {
       const results = await removeAuthorsFromList(authors, list, api, {
@@ -284,7 +284,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       }
       toasts.show({ kind: "info", title: removedLine(n, list.name) });
     } finally {
-      activeUndo = false;
+      activeListOp = "idle";
       releaseSlot();
     }
   }
@@ -294,13 +294,13 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     listTarget: { owner: Owner | null; list: XList },
     source: AssignSource,
   ): Promise<void> {
-    if (authors.length === 0 || activeAssignment) return;
+    if (authors.length === 0 || activeListOp === "assigning") return;
     // The Picker consumed its one choice, so it closes whatever happens next.
     app.pickerOpen.value = false;
     app.reviewOpen.value = false;
-    while (activeUndo) await slotReleased;
-    if (activeAssignment) return;
-    activeAssignment = true;
+    while (activeListOp === "undoing") await slotReleased;
+    if (activeListOp !== "idle") return;
+    activeListOp = "assigning";
     holdSlot();
     try {
       const actingOwner = currentOwner();
@@ -394,7 +394,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
       }
     } finally {
       app.running.value = null;
-      activeAssignment = false;
+      activeListOp = "idle";
       releaseSlot();
     }
   }
@@ -455,7 +455,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   async function resolveDefaultList(author: TweetAuthor): Promise<void> {
     // command() admitted this key with no modal and no run. Each lookup below
     // yields, so the same gate is checked again before anything opens or runs.
-    const superseded = (): boolean => app.modalOpen() || activeAssignment;
+    const superseded = (): boolean => app.modalOpen() || activeListOp === "assigning";
     const fallBackToPicker = (): void => {
       if (superseded()) return;
       selection.add(author);
@@ -668,7 +668,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
         kind: "info",
         title: unmutedLine(author.screenName),
       }),
-      failTitle: muteFailedLine(author.screenName),
+      failTitle: unmuteFailedLine(author.screenName),
     });
   }
 
@@ -699,7 +699,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
   }
 
   function toggleSelect(author: TweetAuthor): void {
-    if (activeAssignment) return;
+    if (activeListOp === "assigning") return;
     const wasSelected = selection.isSelected(author.screenName);
     selection.toggle(author);
     if (!wasSelected && !selection.selectMode.value) {
@@ -739,29 +739,23 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     // True modals own every Lasso binding so nothing can change the page behind
     // them. Escape and help retain their modal-local meaning below.
     if (cmd === "escape") {
-      // AppState closes surfaces in priority order. Picker cleanup must run only
-      // when the picker is the surface Esc will close.
-      if (!app.welcomeOpen.value && !app.shortcutsOpen.value && app.pickerOpen.value) {
+      // AppState enforces a single active modal. Picker cleanup runs only when
+      // the picker is the modal Esc will close.
+      if (app.activeModal.value === "picker") {
         picker.act({ type: "close" });
       }
-      if (
-        app.welcomeOpen.value ||
-        app.shortcutsOpen.value ||
-        app.pickerOpen.value ||
-        app.folderPickerOpen.value ||
-        app.reviewOpen.value
-      ) {
+      if (app.modalOpen() || app.reviewOpen.value) {
         return app.handleEscape();
       }
-      if (activeAssignment) return true;
+      if (activeListOp === "assigning") return true;
       return app.handleEscape();
     }
     if (cmd === "help") {
-      if (app.shortcutsOpen.value) {
+      if (app.activeModal.value === "shortcuts") {
         app.shortcutsOpen.value = false;
         return true;
       }
-      if (app.welcomeOpen.value || app.pickerOpen.value || app.folderPickerOpen.value) return true;
+      if (app.modalOpen()) return true;
       app.shortcutsOpen.value = true;
       return true;
     }
@@ -769,7 +763,7 @@ export function createLassoController(deps: ControllerDeps): LassoController {
     // An assignment owns the selection, progress, Stop, and undo lifetime.
     // Escape/help above keep their existing modal grammar; every other Lasso key
     // is consumed here until this run's finally block releases the lock.
-    if (activeAssignment) return true;
+    if (activeListOp === "assigning") return true;
 
     switch (cmd) {
       case "undo":

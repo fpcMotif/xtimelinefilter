@@ -1,4 +1,4 @@
-import { Selectors } from "@/content/selectors";
+import { DriverSelectors, Selectors } from "@/content/selectors";
 import { isRecord } from "@/core/is-record";
 import {
   PAGE_ACTIVATE_CHANNEL,
@@ -14,10 +14,7 @@ const isHtmlElement = (el: Element): el is HTMLElement =>
   "click" in el && typeof el.click === "function";
 
 const { TWEET, CELL, TWEET_CARET: CARET } = Selectors;
-const MENU = '[role="menu"]';
-const MENUITEM = '[role="menuitem"]';
-const DROPDOWN = '[data-testid="Dropdown"]';
-const SHEET = '[data-testid="sheetDialog"]';
+const { DROPDOWN, SHEET, MENU, MENUITEM } = DriverSelectors;
 const MENU_CONTAINER = `${DROPDOWN}, ${SHEET}, ${MENU}`;
 const NOT_INTERESTED_ICON_PATH_PREFIX = "M12 13.6c1.64";
 const NOT_INTERESTED_TEXT = /not interested|不感興趣|不感兴趣|興味がない/i;
@@ -28,10 +25,17 @@ const UNDO_TEXT = /^\s*(undo|復原|复原|元に戻す)\s*$/i;
 
 let activateSeq = 0;
 
+function sameOriginTarget(win: Window): string | null {
+  const { origin } = win.location;
+  return /^https?:\/\//.test(origin) ? origin : null;
+}
+
 async function mainWorldActivate(el: Element): Promise<boolean> {
   const doc = el.ownerDocument;
   const win = doc.defaultView;
   if (!win || doc.documentElement.getAttribute(PAGE_ACTIVATE_READY) !== "1") return false;
+  const targetOrigin = sameOriginTarget(win);
+  if (!targetOrigin) return false;
 
   const id = `lasso-${Date.now()}-${activateSeq++}`;
   const requestId = `${id}-request`;
@@ -48,10 +52,11 @@ async function mainWorldActivate(el: Element): Promise<boolean> {
       resolve(ok);
     };
     // No event.source check: same-window replies always have source === window
-    // in real browsers (it filters nothing there), happy-dom delivers a wrapper
-    // that never matches (making the handshake untestable), and the
-    // channel + type + requestId triple already binds the reply.
+    // in real browsers (it filters nothing there), test DOMs deliver a wrapper
+    // that never matches (making the handshake untestable), while event.origin
+    // plus the channel + type + requestId triple bind the same-origin reply.
     const onMessage = (event: MessageEvent): void => {
+      if (event.origin !== targetOrigin) return;
       const data: unknown = event.data;
       if (
         !isRecord(data) ||
@@ -71,7 +76,7 @@ async function mainWorldActivate(el: Element): Promise<boolean> {
     win.addEventListener("message", onMessage);
     win.postMessage(
       { channel: PAGE_ACTIVATE_CHANNEL, id, requestId, type: PAGE_ACTIVATE_REQUEST },
-      "*",
+      targetOrigin,
     );
   });
 }

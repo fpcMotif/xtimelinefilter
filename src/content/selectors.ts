@@ -85,6 +85,20 @@ export const CaptureSelectors = {
 } as const;
 
 /**
+ * Hooks for X's interactive menu and dialog surfaces driven by tweet-actions
+ * and the DOM Lists backend (ADR-0004). Kept here so zero `[data-testid=...]`
+ * selectors leak outside this table.
+ */
+export const DriverSelectors = {
+  DROPDOWN: '[data-testid="Dropdown"]',
+  SHEET: '[data-testid="sheetDialog"]',
+  CONFIRM_BUTTON: '[data-testid="confirmationSheetConfirm"]',
+  MENU: '[role="menu"]',
+  MENUITEM: '[role="menuitem"]',
+  DIALOG: '[role="dialog"]',
+} as const;
+
+/**
  * The follow button's testid is `<rest_id>-follow` / `<rest_id>-unfollow` — the
  * one place a tweet article exposes the numeric user id, and only when X renders
  * that button. Requiring an all-digit prefix keeps non-id testids out. Research

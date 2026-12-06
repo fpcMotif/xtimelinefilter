@@ -115,6 +115,8 @@ describe("createStorageChangeFanout", () => {
     fanout.publish(message);
 
     await vi.waitFor(() => expect(h.tabSendMessage).toHaveBeenCalledTimes(2));
+    // MV3 without the `tabs` permission: tabs.query must never pass a `url` filter.
+    expect(h.queryTabs).toHaveBeenCalledWith({});
     expect(h.tabSendMessage).toHaveBeenCalledWith(7, message, { frameId: 0 });
     expect(h.tabSendMessage).toHaveBeenCalledWith(8, message, { frameId: 0 });
   });

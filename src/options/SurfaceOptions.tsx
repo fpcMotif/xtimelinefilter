@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "preact/hooks";
 
-import { DEFAULT_KEYMAP, validatePaletteHotkey } from "@/content/keyboard";
 import type { FilterStore } from "@/core/filter-store";
+import { DEFAULT_KEYMAP, validatePaletteHotkey } from "@/core/keymap";
 import type { LassoSettings, SettingsPatch } from "@/core/settings";
 import { Button, Input, Switch } from "@/ui/components";
 import { tokens } from "@/ui/tokens.stylex";

@@ -2,7 +2,7 @@ import * as stylex from "@stylexjs/stylex";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import type { RunningAssign } from "@/content/app-state";
+import type { RunningAssign } from "@/core/assign-types";
 import type { TweetAuthor } from "@/core/selection-store";
 import { formatCount, peopleSelected, progressLine, SELECT_MODE_BAR, STOP } from "@/core/strings";
 import { UI_LAYER } from "@/ui/layers";
@@ -496,7 +496,7 @@ function SelectionBar(props: ActionBarProps & { enter: boolean }) {
     // Defensive refocus guards: SelectionBar unmounts at zero authors and review
     // stays open through single removals, so once a refocus is pending, reviewOpen
     // is still true and the rendered popover always has buttons in range.
-    /* v8 ignore start */
+    /* v8 ignore start -- defensive refocus guards; reviewOpen and popover buttons remain live while a removal refocus is pending */
     if (!props.reviewOpen) return;
     const buttons = reviewDialogRef.current?.querySelectorAll<HTMLButtonElement>("button");
     if (!buttons?.length) return;

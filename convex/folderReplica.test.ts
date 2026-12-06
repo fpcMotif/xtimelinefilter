@@ -1339,8 +1339,13 @@ describe("Folder replica", () => {
 
   test("validates every push rejection, merge branch, and atomic receipt case", async () => {
     const t = convexTest(schema, modules);
-    const push = (mutations: unknown[]) =>
-      t.mutation(api.folderReplica.push, { deviceKey: DEVICE_KEY, mutations: mutations as never });
+    const push = (mutations: unknown[]): Promise<unknown> => {
+      const result: unknown = Reflect.apply(t.mutation, t, [
+        api.folderReplica.push,
+        { deviceKey: DEVICE_KEY, mutations },
+      ]);
+      return Promise.resolve(result);
+    };
 
     await expect(
       push([{ operationId: "", entity: { kind: "folder", folderId: "f1", value: null } }]),
@@ -1935,9 +1940,13 @@ describe("Folder replica", () => {
         },
       ],
     });
+    const requirePresent = <T>(value: T | null | undefined): T => {
+      if (value === null || value === undefined) throw new Error("Expected record to exist");
+      return value;
+    };
     await t.run(async (ctx) => {
-      const entity = await ctx.db.query("folderReplicaEntities").unique();
-      await ctx.db.delete(entity!._id);
+      const entity = requirePresent(await ctx.db.query("folderReplicaEntities").unique());
+      await ctx.db.delete(entity._id);
     });
     await expect(
       t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 10 }),
@@ -1948,10 +1957,10 @@ describe("Folder replica", () => {
     });
 
     await t.run(async (ctx) => {
-      const change = await ctx.db.query("folderReplicaChanges").unique();
-      await ctx.db.delete(change!._id);
-      const cursor = await ctx.db.query("folderReplicaCursors").unique();
-      await ctx.db.patch(cursor!._id, { revision: 4 });
+      const change = requirePresent(await ctx.db.query("folderReplicaChanges").unique());
+      await ctx.db.delete(change._id);
+      const cursor = requirePresent(await ctx.db.query("folderReplicaCursors").unique());
+      await ctx.db.patch(cursor._id, { revision: 4 });
       await ctx.db.insert("folderReplicaChanges", {
         revision: 1,
         operationId: "c1",
@@ -1975,8 +1984,8 @@ describe("Folder replica", () => {
 
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("folderReplicaChanges").collect();
-      await ctx.db.patch(rows[0]!._id, { atomicGroupSize: 2 });
-      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 3 });
+      await ctx.db.patch(requirePresent(rows[0])._id, { atomicGroupSize: 2 });
+      await ctx.db.patch(requirePresent(rows[1])._id, { atomicGroupSize: 3 });
     });
     await expect(
       t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 1 }),
@@ -1984,7 +1993,7 @@ describe("Folder replica", () => {
 
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("folderReplicaChanges").collect();
-      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 2 });
+      await ctx.db.patch(requirePresent(rows[1])._id, { atomicGroupSize: 2 });
       await ctx.db.insert("folderReplicaChanges", {
         revision: 3,
         operationId: "c3",
@@ -2000,9 +2009,9 @@ describe("Folder replica", () => {
 
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("folderReplicaChanges").collect();
-      await ctx.db.patch(rows[0]!._id, { atomicGroupSize: 4 });
-      await ctx.db.patch(rows[1]!._id, { atomicGroupSize: 4 });
-      await ctx.db.patch(rows[2]!._id, { atomicGroupSize: 4 });
+      await ctx.db.patch(requirePresent(rows[0])._id, { atomicGroupSize: 4 });
+      await ctx.db.patch(requirePresent(rows[1])._id, { atomicGroupSize: 4 });
+      await ctx.db.patch(requirePresent(rows[2])._id, { atomicGroupSize: 4 });
     });
     await expect(
       t.query(api.folderReplica.pull, { deviceKey: DEVICE_KEY, cursor: 0, limit: 2 }),

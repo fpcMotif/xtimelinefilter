@@ -143,8 +143,24 @@ function main(): void {
     testPlatformValue === "threads" || testPlatformValue === "instagram" ? testPlatformValue : null;
   const platform = socialPlatformForHost(location.hostname) ?? testPlatform;
   if (!platform) return;
-  const dispose = install(platform);
-  window.addEventListener("pagehide", dispose, { once: true });
+  let dispose: (() => void) | null = null;
+  const mount = (): void => {
+    if (dispose) return;
+    dispose = install(platform);
+  };
+  const unmount = (): void => {
+    if (!dispose) return;
+    const teardown = dispose;
+    dispose = null;
+    teardown();
+  };
+  mount();
+  window.addEventListener("pagehide", unmount);
+  // BFCache restores this document's heap without rerunning `main()`. Re-mount
+  // cleanly so keyboard shortcuts and the UI root resume after Back/Forward.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) mount();
+  });
   Reflect.set(window, "__lasso", {
     booted: true,
     platform,

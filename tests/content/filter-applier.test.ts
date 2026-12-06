@@ -725,6 +725,68 @@ describe("createFilterApplier", () => {
       expect(cell.querySelector(`[${FilterAttributes.STUB}]`)).toBeTruthy();
       applier.dispose();
     });
+
+    it("live like -> unlike re-classifies (collapses then restores) without mutating store.state or arming undo", async () => {
+      const store = createFilterStore({ navLanguages: ["en"] });
+      store.setMode("engagement:liked", "hide");
+      const root = makeRoot();
+      const cell = addCell(root, "en");
+      const likeBtn = document.createElement("button");
+      likeBtn.setAttribute("data-testid", "like");
+      articleOf(cell).appendChild(likeBtn);
+      const applier = createFilterApplier({ store, root, inScope: () => true });
+      applier.classify(articleOf(cell));
+      expect(applier.isStubbed(cell)).toBe(false);
+
+      const stateBefore = store.state.value;
+      const storeChanges = vi.fn();
+      const stopSub = store.state.subscribe(storeChanges);
+      storeChanges.mockClear();
+
+      // Owner likes the post: X flips data-testid from "like" -> "unlike".
+      likeBtn.setAttribute("data-testid", LIKED_TESTID);
+      await tick();
+      expect(applier.isStubbed(cell)).toBe(true);
+      expect(store.state.value).toBe(stateBefore);
+      expect(storeChanges).not.toHaveBeenCalled();
+
+      // Owner unlikes the post: X flips data-testid back to "like".
+      likeBtn.setAttribute("data-testid", "like");
+      await tick();
+      expect(applier.isStubbed(cell)).toBe(false);
+      expect(store.state.value).toBe(stateBefore);
+      expect(storeChanges).not.toHaveBeenCalled();
+
+      stopSub();
+      applier.dispose();
+    });
+
+    it("reapplyAll defensively cleans up a stubbed cell recycled to a non-post element in place", () => {
+      const store = createFilterStore({ navLanguages: ["ja"] });
+      store.setOnlyMyLanguages(true);
+      store.setMyLanguages(["ja"]);
+      const root = makeRoot();
+      const cell = addCell(root, "en");
+      const applier = createFilterApplier({ store, root, inScope: () => true });
+
+      applier.classify(articleOf(cell));
+      expect(applier.isStubbed(cell)).toBe(true);
+      expect(cell.querySelector(`[${FilterAttributes.STUB}]`)).toBeTruthy();
+
+      // X recycles the cellInnerDiv in place into a non-post promo/separator (no tweet article).
+      articleOf(cell).remove();
+      const heading = document.createElement("h2");
+      heading.textContent = "Who to follow";
+      cell.appendChild(heading);
+
+      applier.reapplyAll();
+
+      expect(applier.isStubbed(cell)).toBe(false);
+      expect(cell.hasAttribute(FilterAttributes.FILTERED)).toBe(false);
+      expect(cell.querySelector(`[${FilterAttributes.STUB}]`)).toBeNull();
+      expect(cell.textContent).toContain("Who to follow");
+      applier.dispose();
+    });
   });
 
   describe("a quote post is decided by its host post", () => {

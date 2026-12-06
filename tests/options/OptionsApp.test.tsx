@@ -1263,7 +1263,7 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    act(() => publish?.(accepted, "local"));
+    await act(() => publish?.(accepted, "local"));
 
     await waitFor(() => expect(r.getByText("Saved")).toBeTruthy());
     expect(r.queryByText("Connected")).toBeNull();
@@ -1289,7 +1289,7 @@ describe("OptionsApp — Sync saved acknowledgement", () => {
         for (let i = 0; i < 8; i++) await Promise.resolve();
       });
       expect(s.getByText("Saved")).toBeTruthy();
-      act(() => {
+      await act(() => {
         vi.advanceTimersByTime(1600);
       });
       expect(s.queryByText("Saved")).toBeNull();

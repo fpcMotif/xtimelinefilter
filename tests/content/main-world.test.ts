@@ -8,8 +8,10 @@ const CHANNEL = "__lasso_x_main_world_activate__";
 const READY_ATTR = "data-lasso-main-world-activate";
 const TARGET_ATTR = "data-lasso-activate-target";
 
-type MessageLike = { source: unknown; data: unknown };
+type MessageLike = { source: unknown; origin: string; data: unknown };
 type Listener = (event: MessageLike) => void;
+
+const ORIGIN = window.location.origin;
 
 let postSpy: ReturnType<typeof vi.spyOn>;
 
@@ -31,9 +33,10 @@ async function loadListener(): Promise<Listener> {
   return holder.listener;
 }
 
-function request(extra: Record<string, unknown>): MessageLike {
+function request(extra: Record<string, unknown>, origin = ORIGIN): MessageLike {
   return {
     source: window,
+    origin,
     data: { channel: CHANNEL, type: "activate", ...extra },
   };
 }
@@ -77,7 +80,7 @@ describe("main-world activator", () => {
     expect(document.documentElement.getAttribute(READY_ATTR)).toBe("1");
   });
 
-  it("activates a visible target with one click and replies ok", async () => {
+  it("activates a visible target with one click and replies ok to the same origin", async () => {
     const listener = await loadListener();
     const target = makeTarget("abc", { top: 10, bottom: 20 });
     const clicks = vi.fn();
@@ -90,7 +93,7 @@ describe("main-world activator", () => {
     expect(target.hasAttribute(TARGET_ATTR)).toBe(false); // consumed
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ channel: CHANNEL, ok: true, requestId: "r1", type: "activated" }),
-      "*",
+      ORIGIN,
     );
   });
 
@@ -103,7 +106,7 @@ describe("main-world activator", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "center", inline: "nearest" });
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ ok: true, requestId: "r2" }),
-      "*",
+      ORIGIN,
     );
   });
 
@@ -125,7 +128,7 @@ describe("main-world activator", () => {
     expect(clicks).toHaveBeenCalledTimes(1);
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ ok: true, requestId: "r3" }),
-      "*",
+      ORIGIN,
     );
   });
 
@@ -137,13 +140,30 @@ describe("main-world activator", () => {
 
     expect(postSpy).toHaveBeenCalledWith(
       expect.objectContaining({ channel: CHANNEL, ok: false, requestId: "r4", type: "activated" }),
-      "*",
+      ORIGIN,
     );
   });
 
   it("ignores messages from another window", async () => {
     const listener = await loadListener();
-    listener({ source: {}, data: { channel: CHANNEL, type: "activate", id: "x", requestId: "r" } });
+    listener({
+      source: {},
+      origin: ORIGIN,
+      data: { channel: CHANNEL, type: "activate", id: "x", requestId: "r" },
+    });
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it("ignores messages with a mismatched origin", async () => {
+    const listener = await loadListener();
+    const target = makeTarget("cross", { top: 10, bottom: 20 });
+    const clicks = vi.fn();
+    target.addEventListener("click", clicks);
+
+    listener(request({ id: "cross", requestId: "r-cross" }, "https://evil.example"));
+
+    expect(clicks).not.toHaveBeenCalled();
+    expect(target.getAttribute(TARGET_ATTR)).toBe("cross");
     expect(postSpy).not.toHaveBeenCalled();
   });
 
@@ -151,6 +171,7 @@ describe("main-world activator", () => {
     const listener = await loadListener();
     listener({
       source: window,
+      origin: ORIGIN,
       data: { channel: "other", type: "activate", id: "x", requestId: "r" },
     });
     expect(postSpy).not.toHaveBeenCalled();

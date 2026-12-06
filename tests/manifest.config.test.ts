@@ -23,6 +23,10 @@ describe("manifest.config", () => {
       "Save posts to your Lasso Folders from X, Threads, and Instagram — with keyboard-first shortcuts.",
     );
     expect(manifest.minimum_chrome_version).toBe("106");
+    expect(manifest.permissions).toEqual(["storage", "webNavigation"]);
+    expect(manifest.permissions).not.toContain("cookies");
+    expect(manifest.permissions).not.toContain("webRequest");
+    expect(manifest.permissions).not.toContain("tabs");
     // ADR-0009: the sole host permission is the optional cross-origin Convex Mirror.
     expect(manifest.host_permissions).toEqual(["https://*.convex.cloud/*"]);
     expect(manifest.content_security_policy).toEqual({

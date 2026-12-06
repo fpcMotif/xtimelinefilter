@@ -1,3 +1,4 @@
+import { DriverSelectors } from "@/content/selectors";
 import type { TweetAuthor } from "@/core/selection-store";
 
 import type { PageDriver } from "./lib/page-driver";
@@ -14,11 +15,8 @@ const click = (el: Element): void => {
   if (isHtmlElement(el)) el.click();
 };
 const textOf = (el: Element): string => el.textContent;
-const MENU = '[role="menu"]';
-const MENUITEM = '[role="menuitem"]';
-const DIALOG = '[role="dialog"]';
+const { MENU, MENUITEM, DIALOG, CONFIRM_BUTTON: SAVE } = DriverSelectors;
 const CHECKBOX = '[role="checkbox"], input[type="checkbox"]';
-const SAVE = '[data-testid="confirmationSheetConfirm"]';
 const ADD_TO_LISTS_TEXT = /add\s*\/\s*remove.*lists|add to list/i;
 
 /**

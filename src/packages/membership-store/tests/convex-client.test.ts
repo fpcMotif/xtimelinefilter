@@ -233,7 +233,7 @@ describe("buildConvexMembershipStore", () => {
     ]);
     expect(h.subscriptions).toHaveLength(2);
 
-    h.subscriptions[1]!.callback([{ listIds: ["L1"], present: true, lastSeenAt: 5 }] as never);
+    deliver(present(h.subscriptions[1]), [{ listIds: ["L1"], present: true, lastSeenAt: 5 }]);
     const stopEarly = storeB.observe({ kind: "single", identity: "user:10" }, emitC);
     const stopStopped = storeB.observe({ kind: "single", identity: "user:10" }, emitE);
     stopStopped();
@@ -241,9 +241,9 @@ describe("buildConvexMembershipStore", () => {
     expect(emitC).toHaveBeenLastCalledWith({ catalog: [], memberships: [] });
     expect(emitE).not.toHaveBeenCalled();
 
-    h.subscriptions[0]!.callback([
+    deliver(present(h.subscriptions[0]), [
       { owner: { userId: "1", screenName: "me" }, lists: [{ listId: "L1", name: "One" }] },
-    ] as never);
+    ]);
     const expected = {
       catalog: [{ owner: { userId: "1", screenName: "me" }, lists: [{ id: "L1", name: "One" }] }],
       memberships: [{ listId: "L1", ownerUserId: "1", present: true, lastSeenAt: 5 }],
@@ -260,17 +260,17 @@ describe("buildConvexMembershipStore", () => {
     stopA();
     stopEarly();
     expect(h.closes).toBe(0);
-    expect(h.subscriptions[1]!.stop).toHaveBeenCalledTimes(0);
+    expect(present(h.subscriptions[1]).stop).toHaveBeenCalledTimes(0);
 
     stopB();
-    expect(h.subscriptions[1]!.stop).toHaveBeenCalledTimes(1);
+    expect(present(h.subscriptions[1]).stop).toHaveBeenCalledTimes(1);
     expect(h.closes).toBe(0);
 
     stopD();
-    expect(h.subscriptions[2]!.stop).toHaveBeenCalledTimes(1);
+    expect(present(h.subscriptions[2]).stop).toHaveBeenCalledTimes(1);
     expect(h.closes).toBe(0);
     vi.advanceTimersByTime(60_000);
-    expect(h.subscriptions[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(present(h.subscriptions[0]).stop).toHaveBeenCalledTimes(1);
     expect(h.closes).toBe(1);
   });
 });

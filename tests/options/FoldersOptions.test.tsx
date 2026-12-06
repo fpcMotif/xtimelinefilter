@@ -414,7 +414,7 @@ describe("FoldersOptions — renaming", () => {
     // calls the DOM's own .blur(), which is a no-op unless the element is
     // genuinely document.activeElement first — fireEvent.focus alone
     // dispatches the event without moving DOM focus.
-    act(() => field.focus());
+    await act(() => field.focus());
     fireEvent.change(field, { target: { value: "Design refs" } });
     // Settle before the next event: the row's resync effect (guarding on
     // `editing`) may still be flushing from mount, and firing straight
@@ -688,7 +688,7 @@ describe("FoldersOptions — late async work is dropped after unmount", () => {
     const r = renderFolders(client);
     await waitFor(() => expect(r.getByLabelText("Rename Research")).toBeTruthy());
     const field = instanceOf(HTMLInputElement, r.getByLabelText("Rename Research"));
-    act(() => field.focus());
+    await act(() => field.focus());
     fireEvent.change(field, { target: { value: "Design refs" } });
     await waitFor(() => expect(field.value).toBe("Design refs"));
     fireEvent.blur(field);

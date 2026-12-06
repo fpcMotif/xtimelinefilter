@@ -5,7 +5,14 @@
   "singleQuote": false,
   "trailingComma": "all",
   "sortImports": true,
-  "sortTailwindcss": true,
   "insertFinalNewline": true,
-  "ignorePatterns": ["dist", "reference", "*.md", "env.d.ts"]
+  "ignorePatterns": [
+    "dist",
+    "reference",
+    "convex/_generated",
+    "docs/reviews",
+    "*_REPORT.html",
+    "*.md",
+    "env.d.ts"
+  ]
 }

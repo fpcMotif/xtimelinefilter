@@ -109,6 +109,31 @@ describe("isTypingTarget", () => {
     expect(isTypingTarget(editable)).toBe(true);
     expect(isTypingTarget(document.createElement("textarea"))).toBe(true);
     expect(isTypingTarget(document.createElement("select"))).toBe(true);
+    expect(isTypingTarget(document.createElement("div"))).toBe(false);
+  });
+
+  it("recognizes role=textbox and its descendants", () => {
+    const textbox = document.createElement("div");
+    textbox.setAttribute("role", "textbox");
+    const inner = document.createElement("span");
+    textbox.appendChild(inner);
+    expect(isTypingTarget(textbox)).toBe(true);
+    expect(isTypingTarget(inner)).toBe(true);
+  });
+
+  it("recognizes contenteditable ancestors and respects contenteditable=false barriers", () => {
+    const host = document.createElement("div");
+    host.setAttribute("contenteditable", "");
+    const editableChild = document.createElement("span");
+    const lockedIsland = document.createElement("div");
+    lockedIsland.setAttribute("contenteditable", "false");
+    const lockedChild = document.createElement("span");
+    lockedIsland.appendChild(lockedChild);
+    host.append(editableChild, lockedIsland);
+
+    expect(isTypingTarget(editableChild)).toBe(true);
+    expect(isTypingTarget(lockedIsland)).toBe(false);
+    expect(isTypingTarget(lockedChild)).toBe(false);
   });
 });
 

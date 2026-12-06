@@ -1,5 +1,6 @@
-import { ConvexHttpClient } from "convex/browser";
 import { describe, expect, it, vi } from "bun:test";
+
+import { ConvexHttpClient } from "convex/browser";
 
 import {
   boundedReplicaCalls,

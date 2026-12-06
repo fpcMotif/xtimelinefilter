@@ -379,7 +379,7 @@ describe("PopupApp — the toolbar remote", () => {
       fireEvent.click(r.getByRole("button", { name: "Reading" }));
       expect(apply).toHaveBeenCalledTimes(1);
       expect(r.getByText("Applied · Reading")).toBeTruthy();
-      act(() => {
+      await act(() => {
         vi.advanceTimersByTime(1600);
       });
       expect(r.queryByText("Applied · Reading")).toBeNull();
@@ -507,7 +507,7 @@ describe("PopupApp — the toolbar remote", () => {
     });
     // mounted is now false for the settings effect; the guard must drop this
     // emit so the torn-down popup never re-toggles the shared page attribute.
-    act(() => notify({ ...snapshot, highContrast: true }));
+    await act(() => notify({ ...snapshot, highContrast: true }));
     expect(document.documentElement.hasAttribute("data-hc")).toBe(false);
   });
 });
@@ -613,7 +613,7 @@ describe("Mirror status row — instant sync observability (ADR-0009)", () => {
     );
     await waitFor(() => expect(r.getByText("Last Mirror write succeeded just now")).toBeTruthy());
 
-    act(() => emitStatus({ ok: false, at: Date.now(), configId: "mirror-1" }));
+    await act(() => emitStatus({ ok: false, at: Date.now(), configId: "mirror-1" }));
     await waitFor(() =>
       expect(r.getByText("Last Mirror write failed — open settings")).toBeTruthy(),
     );
@@ -682,7 +682,7 @@ describe("Mirror status row — instant sync observability (ADR-0009)", () => {
 
     // The fenced watcher emits a failure; the guard must drop it so the live
     // "succeeded" row survives instead of flipping to "failed".
-    act(() => staleEmit({ ok: false, at: Date.now(), configId: "mirror-1" }));
+    await act(() => staleEmit({ ok: false, at: Date.now(), configId: "mirror-1" }));
     expect(r.queryByText("Last Mirror write failed — open settings")).toBeNull();
     expect(r.getByText(/Last Mirror write succeeded/)).toBeTruthy();
   });

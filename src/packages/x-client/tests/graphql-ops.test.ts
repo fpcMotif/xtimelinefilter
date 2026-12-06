@@ -708,11 +708,13 @@ describe("GraphqlCatalogResolver", () => {
   });
 
   it("coalesces concurrent resolve calls into one scrape", async () => {
+    const urlOf = (input: RequestInfo | URL): string =>
+      input instanceof Request ? input.url : String(input);
     const mainGate = deferred<string>();
     const cache = createMemoryCatalogCache();
     const readSpy = vi.spyOn(cache, "read");
     const fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+      const url = urlOf(input);
       if (url === HOME) return new Response(html);
       if (url === MAIN) return new Response(await mainGate.promise);
       return new Response("missing", { status: 404 });
@@ -733,6 +735,8 @@ describe("GraphqlCatalogResolver", () => {
   });
 
   it("deduplicates bundle URLs listed as both entry scripts and candidate chunks", async () => {
+    const urlOf = (input: RequestInfo | URL): string =>
+      input instanceof Request ? input.url : String(input);
     const loggedIn = "https://abs.twimg.com/responsive-web/client-web/bundle.LoggedInMain.abca.js";
     const dupHtml = `<script src="${MAIN}"></script><script src="${loggedIn}"></script><script>.u=e=>""+(({1:"bundle.LoggedInMain"})[e]||e)+"."+({1:"abc"})[e]+"a.js"</script>`;
     const fetch = fetcher({ [HOME]: dupHtml, [MAIN]: bundle, [loggedIn]: bundle });
@@ -744,6 +748,6 @@ describe("GraphqlCatalogResolver", () => {
         fallback: FALLBACK,
       }).resolve(),
     ).resolves.toEqual(LIVE);
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([HOME, MAIN, loggedIn]);
+    expect(fetch.mock.calls.map(([input]) => urlOf(input))).toEqual([HOME, MAIN, loggedIn]);
   });
 });
