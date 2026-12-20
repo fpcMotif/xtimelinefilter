@@ -71,6 +71,18 @@ function collectLinkHosts(article: Element): string[] {
 /* v8 ignore next 2 -- an Element's textContent is never null at runtime; ?? "" is a type-required guard */
 const textOf = (el: Element): string => el.textContent ?? "";
 
+function once<T>(read: () => T): () => T {
+  let done = false;
+  let value!: T;
+  return () => {
+    if (!done) {
+      value = read();
+      done = true;
+    }
+    return value;
+  };
+}
+
 export function facets(article: Element): Facets {
   const has = (sel: string): boolean => safe(() => !!article.querySelector(sel), false);
   // HOST-scoped variant: a match only counts when its NEAREST enclosing tweet is
@@ -81,29 +93,47 @@ export function facets(article: Element): Facets {
       const el = article.querySelector(sel);
       return !!el && isHostOwn(el, article);
     }, false);
-  const tweetText = safe(() => article.querySelector(Selectors.TWEET_TEXT), null);
-
-  const hasPhoto = has(FacetSelectors.PHOTO);
-  const hasVideo = has(FacetSelectors.VIDEO);
-  const hasQuote = has(FacetSelectors.QUOTE);
-  let linkHostsMemo: string[] | undefined;
-  const readLinkHosts = (): string[] =>
-    (linkHostsMemo ??= safe(() => collectLinkHosts(article), []));
-  const hasCard = has(FacetSelectors.CARD);
+  const readTweetText = once(() => safe(() => article.querySelector(Selectors.TWEET_TEXT), null));
+  const readPhoto = once(() => has(FacetSelectors.PHOTO));
+  const readVideo = once(() => has(FacetSelectors.VIDEO));
+  const readQuote = once(() => has(FacetSelectors.QUOTE));
+  const readCard = once(() => has(FacetSelectors.CARD));
+  const readRole = once(() => (has(Selectors.SOCIAL_CONTEXT) ? "repost" : null));
+  const readLiked = once(() => scopedHas(FacetSelectors.LIKED));
+  const readLang = once(() => safe(() => readTweetText()?.getAttribute("lang") || null, null));
+  const readHasText = once(() => {
+    const tweetText = readTweetText();
+    return !!(tweetText && textOf(tweetText).trim());
+  });
+  const readLinkHosts = once((): string[] => safe(() => collectLinkHosts(article), []));
 
   return {
-    hasText: !!(tweetText && textOf(tweetText).trim()),
-    hasPhoto,
-    hasVideo,
-    hasQuote,
+    get hasText() {
+      return readHasText();
+    },
+    get hasPhoto() {
+      return readPhoto();
+    },
+    get hasVideo() {
+      return readVideo();
+    },
+    get hasQuote() {
+      return readQuote();
+    },
     get hasLink() {
-      return hasCard || readLinkHosts().length > 0;
+      return readCard() || readLinkHosts().length > 0;
     },
     get linkHosts() {
       return readLinkHosts();
     },
-    role: has(Selectors.SOCIAL_CONTEXT) ? "repost" : null,
-    lang: safe(() => tweetText?.getAttribute("lang") || null, null),
-    liked: scopedHas(FacetSelectors.LIKED),
+    get role() {
+      return readRole();
+    },
+    get lang() {
+      return readLang();
+    },
+    get liked() {
+      return readLiked();
+    },
   };
 }
