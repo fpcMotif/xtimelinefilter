@@ -216,6 +216,17 @@ describe("facets", () => {
       );
     });
 
+    it("reads no facet selector until that facet is accessed, and each at most once", () => {
+      const el = article(`${text("en")}<div data-testid="tweetPhoto"></div>`);
+      const spy = vi.spyOn(el, "querySelector");
+      const f = facets(el);
+      expect(spy).not.toHaveBeenCalled();
+      expect(f.hasPhoto).toBe(true);
+      expect(f.hasPhoto).toBe(true);
+      expect(spy.mock.calls.filter(([sel]) => sel === FacetSelectors.PHOTO)).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
     it("spreads to the same plain object shape as before", () => {
       const el = article(
         `<div data-testid="tweetText" lang="en">see <a href="https://arxiv.org/abs/2401.00001">arxiv</a></div>`,
